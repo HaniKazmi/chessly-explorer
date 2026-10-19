@@ -1,0 +1,402 @@
+import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Config } from 'chessground/config';
+import type { DrawShape } from 'chessground/draw';
+import type { Key } from 'chessground/types';
+import { chessgroundDests } from 'chessops/compat';
+import { INITIAL_FEN } from 'chessops/fen';
+import type { NormalMove, Role, SquareName } from 'chessops/types';
+import { BookIndex, type ActiveCourses } from './lib/bookIndex';
+import { arrowSquares, moveFromSquares, needsPromotion, positionFromFen, positionKey, resolveBookMove } from './lib/chess';
+import { bookStatus, firstDeviations, type LineStep } from './lib/deviation';
+import { editorStateFromFen, type EditorState } from './lib/editorSetup';
+import { clearBook, loadBook, loadPref, saveBook, savePref } from './lib/storage';
+import { addMove, deleteNode, lineThrough, mainlineFrom, newTree, pathTo, promote, type GameTree, type MoveNode } from './lib/tree';
+import { validateBook, type Book, type Color } from './shared/book';
+import { Chessboard } from './components/Chessboard';
+import { Candidates, GameCheck, OutOfBook, Transpositions, WhyThatMove } from './components/CoursePanel';
+import { CourseFilter } from './components/CourseFilter';
+import { Editor } from './components/Editor';
+import { ImportScreen } from './components/ImportScreen';
+import { MoveTree } from './components/MoveTree';
+import { PasteDialog } from './components/PasteDialog';
+
+const SQUARE = /^[a-h][1-8]$/;
+const PROMOTION_ROLES: Role[] = ['queen', 'rook', 'bishop', 'knight'];
+
+const toSteps = (nodes: MoveNode[]): LineStep[] =>
+  nodes.map((n, i) => {
+    const pos = positionFromFen(n.fen)!;
+    return { key: positionKey(pos), turn: pos.turn, fullmoves: pos.fullmoves, san: nodes[i + 1]?.san ?? undefined };
+  });
+
+function marksToShapes(marks: { opportunities: string[]; threats: string[] } | undefined, arrows: boolean): DrawShape[] {
+  if (!marks) return [];
+  const out: DrawShape[] = [];
+  for (const [list, brush] of [
+    [marks.opportunities, 'opportunity'],
+    [marks.threats, 'threat'],
+  ] as const) {
+    for (const m of list) {
+      if (arrows) {
+        const [orig, dest] = m.split('-');
+        if (SQUARE.test(orig) && SQUARE.test(dest) && orig !== dest) out.push({ orig: orig as Key, dest: dest as Key, brush });
+      } else if (SQUARE.test(m)) out.push({ orig: m as Key, brush });
+    }
+  }
+  return out;
+}
+
+export function App() {
+  const [book, setBook] = useState<Book | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [inactive, setInactive] = useState<string[]>(() => loadPref('inactiveCourses', []));
+  const [mode, setMode] = useState<'play' | 'edit'>('play');
+  const [tree, setTree] = useState<GameTree>(() => newTree(INITIAL_FEN));
+  const [current, setCurrent] = useState(tree.root);
+  const [editor, setEditor] = useState<EditorState>(() => editorStateFromFen(INITIAL_FEN));
+  const [orientation, setOrientation] = useState<Color>('white');
+  const [showMarks, setShowMarks] = useState<boolean>(() => loadPref('showMarks', true));
+  const [paste, setPaste] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [promotion, setPromotion] = useState<{ orig: SquareName; dest: SquareName } | null>(null);
+  // Bumped to force the board back to the tree's position (e.g. after a cancelled promotion).
+  const [boardNonce, setBoardNonce] = useState(0);
+
+  useEffect(() => {
+    loadBook()
+      .then(b => {
+        if (b && !validateBook(b)) setBook(b);
+      })
+      .catch(() => undefined)
+      .finally(() => setLoaded(true));
+  }, []);
+
+  const index = useMemo(() => (book ? new BookIndex(book) : null), [book]);
+  const active: ActiveCourses = useMemo(
+    () => (index ? new Set(index.courses.filter(c => !inactive.includes(c.id)).map(c => c.id)) : undefined),
+    [index, inactive],
+  );
+
+  const activeColors = useMemo(() => [...new Set(index?.courses.filter(c => active?.has(c.id)).map(c => c.color))].sort().join(','), [index, active]);
+  useEffect(() => {
+    if (activeColors === 'white' || activeColors === 'black') setOrientation(activeColors);
+  }, [activeColors]);
+
+  const node = tree.nodes[current];
+  const pos = useMemo(() => positionFromFen(node.fen)!, [node.fen]);
+  const key = useMemo(() => positionKey(pos), [pos]);
+  const path = useMemo(() => pathTo(tree, current), [tree, current]);
+  const line = useMemo(() => lineThrough(tree, current), [tree, current]);
+
+  const groups = useMemo(() => index?.candidates(key, pos.turn, active) ?? [], [index, key, pos, active]);
+  const inactiveGroups = useMemo(
+    () => (index && active ? index.candidates(key, pos.turn, undefined).filter(g => !active.has(g.course.id)) : []),
+    [index, key, pos, active],
+  );
+  const comments = useMemo(() => index?.comments(key, active) ?? [], [index, key, active]);
+  const status = useMemo(() => (index ? bookStatus(toSteps(path), index, active) : ({ kind: 'in-book' } as const)), [index, path, active]);
+  const devs = useMemo(() => (index ? firstDeviations(toSteps(line), index, active) : {}), [index, line, active]);
+  const deviationMarks = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const d of Object.values(devs)) {
+      const n = line[d.index + 1];
+      if (n) m.set(n.id, `Left the active courses here (they have ${[...new Set(d.expected.flatMap(g => g.candidates.map(c => c.san)))].join(', ')})`);
+    }
+    return m;
+  }, [devs, line]);
+
+  const playMove = useCallback(
+    (move: NormalMove) => {
+      const r = addMove(tree, current, pos, move);
+      setTree(r.tree);
+      setCurrent(r.id);
+    },
+    [tree, current, pos],
+  );
+  const playRef = useRef(playMove);
+  playRef.current = playMove;
+  const posRef = useRef(pos);
+  posRef.current = pos;
+
+  const playBookMove = (san: string, next: string) => {
+    const m = resolveBookMove(pos, san, next);
+    if (m) playMove(m);
+  };
+
+  const shapes = useMemo(() => {
+    const out: DrawShape[] = [];
+    const seen = new Set<string>();
+    for (const g of groups)
+      for (const c of g.candidates) {
+        const m = resolveBookMove(pos, c.san, c.next);
+        if (!m) continue;
+        const [orig, dest] = arrowSquares(pos, m);
+        const brush = g.mine ? 'mine' : 'theirs';
+        if (seen.has(orig + dest + brush)) continue;
+        seen.add(orig + dest + brush);
+        out.push({ orig, dest, brush });
+      }
+    if (showMarks)
+      for (const c of comments) out.push(...marksToShapes(c.arrows, true), ...marksToShapes(c.highlights, false));
+    return out;
+  }, [groups, comments, pos, showMarks]);
+
+  const config = useMemo<Config>(
+    () => ({
+      fen: node.fen,
+      orientation,
+      turnColor: pos.turn,
+      check: pos.isCheck(),
+      lastMove: node.uci ? ([node.uci.slice(0, 2), node.uci.slice(2, 4)] as Key[]) : undefined,
+      movable: {
+        free: false,
+        // Either side may move: the user explores both their moves and the opponent's.
+        color: pos.turn,
+        dests: chessgroundDests(pos),
+        showDests: true,
+        events: {
+          after: (orig, dest) => {
+            const p = posRef.current;
+            if (needsPromotion(p, orig as SquareName, dest as SquareName)) setPromotion({ orig: orig as SquareName, dest: dest as SquareName });
+            else playRef.current(moveFromSquares(p, orig as SquareName, dest as SquareName));
+          },
+        },
+      },
+      premovable: { enabled: false },
+      drawable: { autoShapes: shapes },
+    }),
+    // boardNonce is otherwise unused: bumping it yields a new config object,
+    // which makes chessground snap back to the tree's position.
+    [node.fen, node.uci, orientation, pos, shapes, boardNonce],
+  );
+
+  // Keyboard navigation through the move tree.
+  const navRef = useRef({ tree, current });
+  navRef.current = { tree, current };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      const { tree, current } = navRef.current;
+      const n = tree.nodes[current];
+      let next: string | undefined;
+      if (e.key === 'ArrowLeft') next = n.parent ?? undefined;
+      else if (e.key === 'ArrowRight') next = n.children[0];
+      else if (e.key === 'ArrowUp' || e.key === 'Home') next = tree.root;
+      else if (e.key === 'ArrowDown' || e.key === 'End') next = mainlineFrom(tree, current).at(-1)?.id;
+      if (next && next !== current) {
+        e.preventDefault();
+        setCurrent(next);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const loadTree = (t: GameTree) => {
+    setTree(t);
+    setCurrent(t.root);
+    setMode('play');
+  };
+
+  const startEdit = () => {
+    setEditor(editorStateFromFen(node.fen));
+    setMode('edit');
+  };
+
+  const finishEdit = (fen: string) => {
+    const edited = positionFromFen(fen);
+    // Unchanged position: keep the tree and the place in it.
+    if (edited && positionKey(edited) === key) setMode('play');
+    else loadTree(newTree(fen));
+  };
+
+  const importBook = async (b: Book) => {
+    await saveBook(b);
+    setBook(b);
+    setShowImport(false);
+  };
+
+  const removeBook = async () => {
+    await clearBook();
+    setBook(null);
+  };
+
+  const setInactivePersist = (ids: string[]) => {
+    setInactive(ids);
+    savePref('inactiveCourses', ids);
+  };
+
+  if (!loaded) return <div className="loading">Loading…</div>;
+
+  const header = (
+    <header className="app-header">
+      <h1>Chessly Explorer</h1>
+      {book && !showImport && (
+        <nav>
+          <div className="segmented" role="group" aria-label="Mode">
+            <button type="button" className={mode === 'play' ? 'active' : ''} onClick={() => setMode('play')}>
+              Explore
+            </button>
+            <button type="button" className={mode === 'edit' ? 'active' : ''} onClick={() => (mode === 'edit' ? undefined : startEdit())}>
+              Edit position
+            </button>
+          </div>
+          <button type="button" onClick={() => setPaste(true)}>
+            Paste
+          </button>
+          <div className="popover-anchor">
+            <button type="button" onClick={() => setFilterOpen(o => !o)} aria-expanded={filterOpen}>
+              Courses {active ? `${active.size}/${index!.courses.length}` : ''}
+            </button>
+            {filterOpen && index && <CourseFilter courses={index.courses} inactive={inactive} onChange={setInactivePersist} onClose={() => setFilterOpen(false)} />}
+          </div>
+          <button type="button" onClick={() => setShowImport(true)}>
+            Book
+          </button>
+        </nav>
+      )}
+    </header>
+  );
+
+  if (!book || !index || showImport) {
+    return (
+      <div className="app">
+        {header}
+        <ImportScreen book={book} onImport={importBook} onRemove={removeBook} onClose={book ? () => setShowImport(false) : undefined} />
+      </div>
+    );
+  }
+
+  if (mode === 'edit') {
+    return (
+      <div className="app">
+        {header}
+        <Editor
+          state={editor}
+          onChange={setEditor}
+          orientation={orientation}
+          onFlip={() => setOrientation(o => (o === 'white' ? 'black' : 'white'))}
+          onPlay={finishEdit}
+          onCancel={() => setMode('play')}
+        />
+      </div>
+    );
+  }
+
+  const go = (id: string | undefined) => id && setCurrent(id);
+
+  return (
+    <div className="app">
+      {header}
+      <div className="layout">
+        <section className="board-col">
+          <div className="board-wrap">
+            <Chessboard config={config} />
+            {promotion && (
+              <div className="promotion" role="dialog" aria-label="Choose promotion piece">
+                <div className="cg-wrap promotion-choices">
+                  {PROMOTION_ROLES.map(role => (
+                    <button
+                      key={role}
+                      type="button"
+                      title={role}
+                      onClick={() => {
+                        playMove(moveFromSquares(pos, promotion.orig, promotion.dest, role));
+                        setPromotion(null);
+                      }}
+                    >
+                      {createElement('piece', { className: `${pos.turn} ${role}` })}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => {
+                    setPromotion(null);
+                    setBoardNonce(n => n + 1);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="toolbar">
+            <button type="button" title="Start (↑)" onClick={() => go(tree.root)}>
+              ⏮
+            </button>
+            <button type="button" title="Back (←)" onClick={() => go(node.parent ?? undefined)}>
+              ◀
+            </button>
+            <button type="button" title="Forward (→)" onClick={() => go(node.children[0])}>
+              ▶
+            </button>
+            <button type="button" title="End (↓)" onClick={() => go(mainlineFrom(tree, current).at(-1)?.id)}>
+              ⏭
+            </button>
+            <button type="button" title="Flip board" onClick={() => setOrientation(o => (o === 'white' ? 'black' : 'white'))}>
+              ⇅
+            </button>
+            <button type="button" onClick={startEdit}>
+              Edit
+            </button>
+            <button type="button" title="New game from the start position" onClick={() => loadTree(newTree(INITIAL_FEN))}>
+              New
+            </button>
+          </div>
+          <div className="card moves-card">
+            <MoveTree tree={tree} current={current} onSelect={setCurrent} marks={deviationMarks} />
+            {node.parent && (
+              <div className="row small">
+                {tree.nodes[node.parent].children[0] !== node.id && (
+                  <button type="button" className="link" onClick={() => setTree(promote(tree, node.id))}>
+                    Make main line
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => {
+                    const parent = node.parent!;
+                    setTree(deleteNode(tree, node.id));
+                    setCurrent(parent);
+                  }}
+                >
+                  Delete from here
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+        <section className="panel-col">
+          {active && active.size === 0 && <div className="banner neutral">No courses are active. Choose some under “Courses”.</div>}
+          <OutOfBook status={status} onJump={i => go(path[i]?.id)} />
+          <Candidates groups={groups} inactive={inactiveGroups} onPlay={playBookMove} />
+          <WhyThatMove
+            lastMove={node.san}
+            comments={comments}
+            showMarks={showMarks}
+            onToggleMarks={v => {
+              setShowMarks(v);
+              savePref('showMarks', v);
+            }}
+          />
+          <Transpositions index={index} keyFen={key} active={active} />
+          <GameCheck devs={devs} hasMoves={line.length > 1} onJump={i => go(line[i]?.id)} />
+        </section>
+      </div>
+      {paste && (
+        <PasteDialog
+          onLoad={t => {
+            loadTree(t);
+            setPaste(false);
+          }}
+          onClose={() => setPaste(false)}
+        />
+      )}
+    </div>
+  );
+}

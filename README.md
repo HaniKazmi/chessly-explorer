@@ -1,2 +1,128 @@
 # chessly-explorer
-Look up the next move from your Chessly courses by position
+
+Look up the next move from your Chessly opening courses **by position**.
+
+Set up any position by hand (or play/paste moves) and see what your
+[Chessly](https://chessly.com) courses play there, with the course's explanation
+inline. Because lookup is by position rather than move order, transpositions just
+work. A bookmarklet exports your course data from chessly.com into a local file
+that the app imports.
+
+Everything runs in your browser. There is no backend, and your course data never
+leaves your machine.
+
+## Features
+
+- **Board editor** – piece palettes (drag, or select and tap), start position,
+  clear, flip, side to move, castling rights inferred from king/rook squares with
+  override toggles, optional en-passant square, FEN field. Illegal setups are
+  explained and can't be played from.
+- **Explore** – legal moves for both sides from any position; moves form a
+  branching tree (a different move creates a variation, nothing is overwritten);
+  ←/→ to step, ↑/↓ (Home/End) to jump to start/end, click any move to jump.
+- **Paste** a FEN, a move list or a PGN (variations are kept).
+- **Course panel** for the current position:
+  - candidate moves drawn as arrows – green when it's your course's side to move,
+    blue for opponent replies the course covers;
+  - each candidate with its explanation and where it's taught
+    (course › chapter › study, linked to Chessly); click a move to play it;
+  - courses that disagree are listed separately;
+  - **Why that move?** – the comment for the current position with its
+    threat/opportunity arrows and highlights (toggleable);
+  - **out-of-book banner** – "You left *study* at 4. d3 — the course plays c3
+    here", or the opponent's equivalent, with a jump-back button;
+  - **transpositions** – every study containing the position;
+  - **game check** – paste a game and see the first move where each side left
+    the active courses (also flagged in the move list).
+- **Repertoire filter** – choose the active courses (remembered); the board turns
+  to your colour when only one colour is active; inactive courses' moves are listed
+  greyed out.
+- **Offline / phone** – installable PWA; the book is stored in IndexedDB.
+
+## Setup
+
+Requires Node 20+.
+
+```sh
+npm install
+npm run dev        # http://localhost:5173 (builds the bookmarklet first)
+```
+
+Other scripts:
+
+```sh
+npm test           # unit tests (Vitest)
+npm run test:e2e   # Playwright: smoke test + bookmarklet export against mocked APIs
+npm run typecheck
+npm run build      # bookmarklet + app → dist/
+npm run preview    # serve dist/ locally
+```
+
+## Exporting your courses
+
+`npm run build:bookmarklet` (run automatically by `dev` and `build`) writes:
+
+- `public/exporter/bookmarklet.txt` – the bookmarklet (`javascript:` URL, ~45 KB)
+- `public/exporter/console-snippet.js` – the same code to paste into the console
+
+The app's import screen offers both: drag **♞ Export Chessly book** to your
+bookmarks bar, or press **Copy console snippet**. (You can also create a bookmark
+manually and paste the contents of `bookmarklet.txt` as its URL.)
+
+Then:
+
+1. Open [chessly.com](https://chessly.com) and log in.
+2. Click the bookmark (or open the developer console and paste the snippet).
+3. Pick the courses (all released courses are selected by default) and press
+   **Export**. It downloads `chessly-book.json`.
+4. In the app, choose or drop that file on the import screen (**Book** in the
+   header once something is imported). Re-export and import again whenever your
+   courses change.
+
+The exporter only calls the read-only course endpoints (course list, course
+outline, and each study's moves and comments), at most 3 requests at a time.
+It never calls progress endpoints or opens lesson pages, so it doesn't register
+practice sessions. It needs your logged-in chessly.com session because Chessly's
+API authenticates by cookie.
+
+If chessly.com ever blocks bookmarklets (some sites' Content Security Policy does),
+use the console snippet.
+
+## Privacy
+
+`chessly-book.json` contains paid course content. **Keep it local**: don't commit
+it, share it or upload it anywhere. `.gitignore` excludes `chessly-book.json` and
+`*.book.json`, and the deployed app contains no course data — the book lives only
+in the browser you import it into (IndexedDB).
+
+## Hosting
+
+The build is a static site with relative paths, so it works from any folder.
+
+- **Locally**: `npm run build && npm run preview`, or serve `dist/` with any static
+  server (`npx serve dist`).
+- **Cloudflare Pages**: create a Pages project from this repo with build command
+  `npm run build` and output directory `dist`. (Or `npx wrangler pages deploy dist`.)
+  The deployed site holds only the app; each device imports the book file itself.
+
+Service workers (offline support) need HTTPS or `localhost`.
+
+## How it works
+
+- **Book format** (`src/shared/book.ts`): course/chapter/study metadata plus
+  `positions`, keyed by normalized FEN. Each position has `moves`
+  (`{ [san]: { next, src } }`) and `comments` (`[{ text, arrows, highlights, src }]`),
+  where `src` are indices into the `studies` table rather than repeated id triples,
+  to keep the file small. A comment explains the move that *led to* its position.
+- **FEN normalization** (`src/shared/fen.ts`): the first four FEN fields, with the
+  en-passant square kept only if an en-passant capture is legal. Chessly writes the
+  ep square after every double push; Lichess, chess.com and chessops only when it's
+  capturable. Without this, positions after a double pawn push would never match.
+- Moves Chessly lists once per variation are deduplicated by SAN; identical comments
+  from different studies are stored once.
+
+## License
+
+This project uses [chessground](https://github.com/lichess-org/chessground) and
+[chessops](https://github.com/niklasf/chessops), both **GPL-3.0**; the app bundle is
+therefore GPL-3.0-or-later.
