@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-bookmarklet/
+public/exporter/
+test-results/
+playwright-report/
+*.tsbuildinfo
+
+# Exported Chessly course content is paid material: it must never be committed.
+chessly-book.json
+*.book.json
