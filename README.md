@@ -74,13 +74,19 @@ Then:
 1. Open [chessly.com](https://chessly.com) and log in.
 2. Click the bookmark (or open the developer console and paste the snippet).
 3. Pick the courses (all released courses are selected by default) and press
-   **Export**. It downloads `chessly-book.json`.
+   **Export**. A full export of all 50 courses (535 studies) takes about 8 minutes.
+   It downloads `chessly-book.json`; if your browser holds the download back,
+   press **Save chessly-book.json** on the finished screen.
 4. In the app, choose or drop that file on the import screen (**Book** in the
    header once something is imported). Re-export and import again whenever your
    courses change.
 
 The exporter only calls the read-only course endpoints (course list, course
 outline, and each study's moves and comments), at most 3 requests at a time.
+Chessly's API rate-limits in blocks: after ~125 requests it answers 503 to
+everything for a while. Those 503s carry no CORS headers, so the browser sees a
+network error. When that happens, the exporter pauses all requests together
+and waits longer each time a request fails again, until the block lifts.
 It never calls progress endpoints or opens lesson pages, so it doesn't register
 practice sessions. It needs your logged-in chessly.com session because Chessly's
 API authenticates by cookie.
@@ -113,7 +119,12 @@ Service workers (offline support) need HTTPS or `localhost`.
   `positions`, keyed by normalized FEN. Each position has `moves`
   (`{ [san]: { next, src } }`) and `comments` (`[{ text, arrows, highlights, src }]`),
   where `src` are indices into the `studies` table rather than repeated id triples,
-  to keep the file small. A comment explains the move that *led to* its position.
+  to keep the file small. Chessly comments while it's the course side's turn: the
+  comment at a position explains the opponent's last move and what to play now
+  (all 13,528 of the course side's moves in a full export have one at the position
+  before the move; 23% have one after). So the app shows a course-side move's
+  explanation from the position it's played from, and an opponent reply's from the
+  position it leads to.
 - **FEN normalization** (`src/shared/fen.ts`): the first four FEN fields, with the
   en-passant square kept only if an en-passant capture is legal. Chessly writes the
   ep square after every double push; Lichess, chess.com and chessops only when it's

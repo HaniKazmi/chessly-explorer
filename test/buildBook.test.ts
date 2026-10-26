@@ -48,16 +48,18 @@ describe('BookBuilder', () => {
     expect(book.positions['rnbqkb1r/ppp1pppp/5n2/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6'].moves!.exd6).toBeDefined();
   });
 
-  it('stores comments on the position after the move, with marks and sources', () => {
-    const afterBc4 = book.positions['r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq -'];
-    expect(afterBc4.comments).toEqual([
+  it('stores comments under the position Chessly keys them by, merged across transpositions, with marks and sources', () => {
+    // Reached as 1.e4 e5 2.Nf3 Nc6 (st-a1, st-b1) and as 1.Nf3 Nc6 2.e4 e5 (st-a2).
+    const beforeMove3 = book.positions['r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -'];
+    expect(beforeMove3.comments).toEqual([
       {
-        text: 'FAKE COMMENT A1: the bishop looks at f7.\n\nSecond fake paragraph.',
-        arrows: { opportunities: ['c4-f7'], threats: [] },
+        text: 'FAKE COMMENT A1: the bishop will look at f7.\n\nSecond fake paragraph.',
+        arrows: { opportunities: ['f1-c4'], threats: [] },
         highlights: { opportunities: ['f7'], threats: [] },
         src: [studyIdx('st-a1')],
       },
       { text: 'FAKE COMMENT A4: back in the main line.', src: [studyIdx('st-a2')] },
+      { text: 'FAKE COMMENT B1: pin-ish pressure on c6.', src: [studyIdx('st-b1')] },
     ]);
   });
 

@@ -78,17 +78,20 @@ export const fakeCourses: FakeCourse[] = [
               ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3', 'd6', 'd4'],
             ],
             comments: {
-              'e4 e5 Nf3 Nc6 Bc4': {
-                text: 'FAKE COMMENT A1: the bishop looks at f7.\n\nSecond fake paragraph.',
-                arrows: { opportunities: ['c4-f7'], threats: [] },
+              // Chessly comments at the course side's turn: the opponent's last
+              // move and what to play now. A3 is the rarer comment at the
+              // opponent's turn.
+              'e4 e5 Nf3 Nc6': {
+                text: 'FAKE COMMENT A1: the bishop will look at f7.\n\nSecond fake paragraph.',
+                arrows: { opportunities: ['f1-c4'], threats: [] },
                 highlights: { opportunities: ['f7'], threats: [] },
               },
-              'e4 e5 Nf3 Nc6 Bc4 Bc5 c3': {
-                text: 'FAKE COMMENT A2: c3 prepares d4.',
+              'e4 e5 Nf3 Nc6 Bc4 Bc5': {
+                text: 'FAKE COMMENT A2: opponent mirrors with Bc5; c3 prepares d4.',
                 arrows: { opportunities: ['d2-d4'], threats: ['c5-f2'] },
                 highlights: null,
               },
-              'e4 e5 Nf3 Nc6 Bc4 Bc5': { text: 'FAKE COMMENT A3: opponent mirrors with Bc5.' },
+              'e4 e5 Nf3 Nc6 Bc4 Bc5 c3': { text: 'FAKE COMMENT A3: c3 is on the board.' },
             },
           },
         ],
@@ -103,7 +106,7 @@ export const fakeCourses: FakeCourse[] = [
             // Transposes to the Giuoco Fake line after 2...e5 (which Chessly
             // stores with ep square e6, not legal here).
             lines: [['Nf3', 'Nc6', 'e4', 'e5', 'Bc4']],
-            comments: { 'Nf3 Nc6 e4 e5 Bc4': { text: 'FAKE COMMENT A4: back in the main line.' } },
+            comments: { 'Nf3 Nc6 e4 e5': { text: 'FAKE COMMENT A4: back in the main line.' } },
           },
         ],
       },
@@ -116,7 +119,7 @@ export const fakeCourses: FakeCourse[] = [
             name: 'Fake Alekhine',
             // After 2...d5 en passant IS legal, so d6 must stay in the key.
             lines: [['e4', 'Nf6', 'e5', 'd5', 'exd6']],
-            comments: { 'e4 Nf6 e5 d5 exd6': { text: 'FAKE COMMENT A5: capture en passant.' } },
+            comments: { 'e4 Nf6 e5 d5': { text: 'FAKE COMMENT A5: capture en passant.' } },
           },
         ],
       },
@@ -134,7 +137,7 @@ export const fakeCourses: FakeCourse[] = [
             name: 'Fake Ruy',
             // Disagrees with course A at move 3 (Bb5 vs Bc4).
             lines: [['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4']],
-            comments: { 'e4 e5 Nf3 Nc6 Bb5': { text: 'FAKE COMMENT B1: pin-ish pressure on c6.' } },
+            comments: { 'e4 e5 Nf3 Nc6': { text: 'FAKE COMMENT B1: pin-ish pressure on c6.' } },
           },
         ],
       },
@@ -153,7 +156,7 @@ export const fakeCourses: FakeCourse[] = [
             // Disagrees with course A's expected reply (Nf6 vs Bc5) after 3.Bc4.
             lines: [['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6', 'Ng5', 'd5', 'exd5', 'Na5']],
             comments: {
-              'e4 e5 Nf3 Nc6 Bc4 Nf6': { text: 'FAKE COMMENT C1: counterattack e4.', arrows: { opportunities: ['f6-e4'], threats: [] }, highlights: null },
+              'e4 e5 Nf3 Nc6 Bc4': { text: 'FAKE COMMENT C1: counterattack e4.', arrows: { opportunities: ['g8-f6'], threats: [] }, highlights: null },
               'e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5': { text: 'FAKE COMMENT C2: White eyes f7.', arrows: { opportunities: [], threats: ['g5-f7'] }, highlights: { opportunities: [], threats: ['f7'] } },
             },
           },

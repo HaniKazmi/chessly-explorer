@@ -37,7 +37,7 @@ test('import a book, set up a position, see and play the course move', async ({ 
   const candidates = page.locator('.candidates');
   await expect(candidates.getByRole('button', { name: 'Bc4' }).first()).toBeVisible();
   await expect(candidates.getByRole('button', { name: 'Bb5' })).toBeVisible();
-  await expect(candidates).toContainText('FAKE COMMENT A1: the bishop looks at f7.');
+  await expect(candidates).toContainText('FAKE COMMENT A1: the bishop will look at f7.');
   await expect(candidates.getByRole('link', { name: /Giuoco Fake/ }).first()).toHaveAttribute(
     'href',
     'https://chessly.com/courses/course-a/chapters/ch-a1/studies/st-a1',
@@ -47,7 +47,11 @@ test('import a book, set up a position, see and play the course move', async ({ 
 
   await candidates.getByRole('button', { name: 'Bc4' }).first().click();
   await expect(page.locator('.move-tree .move.current')).toHaveText('1. Bc4');
-  await expect(page.getByRole('heading', { name: 'Why Bc4?' })).toBeVisible();
+  // Explanations sit next to the moves they explain, not repeated in a separate card.
+  await expect(candidates).toContainText('FAKE COMMENT C1: counterattack e4.');
+  await expect(candidates).toContainText('FAKE COMMENT A2: opponent mirrors with Bc5; c3 prepares d4.');
+  await expect(page.getByRole('heading', { name: 'Why Bc4?' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Course marks' })).toBeVisible();
   // Courses disagree on Black's reply: course A expects Bc5, course C plays Nf6.
   await expect(candidates.getByRole('button', { name: 'Bc5' })).toBeVisible();
   await expect(candidates.getByRole('button', { name: 'Nf6' })).toBeVisible();
@@ -56,7 +60,8 @@ test('import a book, set up a position, see and play the course move', async ({ 
   await page.getByRole('button', { name: 'Paste' }).click();
   await page.getByRole('textbox').fill('1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. d3');
   await page.getByRole('button', { name: 'Load' }).click();
-  await page.keyboard.press('End');
+  // Loading a line lands on its last move.
+  await expect(page.locator('.move-tree .move.current')).toHaveText(/^4\. d3/);
   await expect(page.getByRole('status')).toContainText('You left Giuoco Fake at 4. d3');
   await expect(page.getByRole('status')).toContainText('the course plays c3 here.');
   await page.getByRole('button', { name: 'Jump back' }).click();

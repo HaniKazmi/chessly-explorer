@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ActiveCourses, BookIndex, CommentView, CourseGroup, StudyRef } from '../lib/bookIndex';
 import type { BookStatus, Deviation } from '../lib/deviation';
 import type { Color } from '../shared/book';
@@ -44,10 +44,30 @@ export function CommentText({ text }: { text: string }) {
   );
 }
 
-function Comments({ comments, showCourse }: { comments: CommentView[]; showCourse?: boolean }) {
+/**
+ * Shows the first comment and folds the rest. Positions near the start carry one
+ * introduction per study that passes through them (208 at the starting position
+ * in a full export), which would otherwise bury the board under text.
+ */
+function Folded({ count, children }: { count: number; children: (shown: number) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? count : Math.min(1, count);
   return (
     <>
-      {comments.map((c, i) => (
+      {children(shown)}
+      {count > shown && (
+        <button type="button" className="link more-comments" onClick={() => setOpen(true)}>
+          {count - shown} more {count - shown === 1 ? 'explanation' : 'explanations'} from other studies
+        </button>
+      )}
+    </>
+  );
+}
+
+function Comments({ comments, showCourse }: { comments: CommentView[]; showCourse?: boolean }) {
+  return (
+    <Folded count={comments.length}>
+      {shown => comments.slice(0, shown).map((c, i) => (
         <div className="comment" key={i}>
           {c.text ? <CommentText text={c.text} /> : <p className="muted">(Arrows only, no text.)</p>}
           <div className="source">
@@ -55,7 +75,7 @@ function Comments({ comments, showCourse }: { comments: CommentView[]; showCours
           </div>
         </div>
       ))}
-    </>
+    </Folded>
   );
 }
 
@@ -85,7 +105,9 @@ export function Candidates({ groups, inactive, onPlay }: CandidatesProps) {
                 </button>
                 <div className="candidate-body">
                   {c.comments.length ? (
-                    c.comments.map((cm, i) => (cm.text ? <CommentText key={i} text={cm.text} /> : null))
+                    <Folded count={c.comments.length}>
+                      {shown => c.comments.slice(0, shown).map((cm, i) => (cm.text ? <CommentText key={i} text={cm.text} /> : null))}
+                    </Folded>
                   ) : (
                     <p className="muted">No explanation for this move.</p>
                   )}
@@ -116,17 +138,20 @@ export function Candidates({ groups, inactive, onPlay }: CandidatesProps) {
 interface WhyProps {
   lastMove: string | null;
   comments: CommentView[];
+  /** Comment texts already shown next to a course move, which this card leaves out. */
+  shownInline: ReadonlySet<string>;
   showMarks: boolean;
   onToggleMarks: (v: boolean) => void;
 }
 
-export function WhyThatMove({ lastMove, comments, showMarks, onToggleMarks }: WhyProps) {
-  if (!comments.length) return null;
+export function WhyThatMove({ lastMove, comments, shownInline, showMarks, onToggleMarks }: WhyProps) {
   const hasMarks = comments.some(c => c.arrows || c.highlights);
+  const rest = comments.filter(c => !c.text || !shownInline.has(c.text));
+  if (!rest.length && !hasMarks) return null;
   return (
     <div className="card why">
-      <h2>{lastMove ? `Why ${lastMove}?` : 'About this position'}</h2>
-      <Comments comments={comments} showCourse />
+      <h2>{!rest.length ? 'Course marks' : lastMove ? `Why ${lastMove}?` : 'About this position'}</h2>
+      {rest.length > 0 && <Comments comments={rest} showCourse />}
       {hasMarks && (
         <label className="toggle">
           <input type="checkbox" checked={showMarks} onChange={e => onToggleMarks(e.target.checked)} /> Show threats{' '}

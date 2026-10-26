@@ -42,4 +42,10 @@ test('bookmarklet exports the selected courses as chessly-book.json', async ({ p
   expect(Object.keys(book.positions).length).toBeLessThan(Object.keys(full.positions).length);
   expect(requested.some(u => /progress/i.test(u))).toBe(false);
   expect(requested.some(u => u.includes('st-b1'))).toBe(false);
+
+  // The Save button re-downloads the same book, for when the browser held back
+  // the automatic download.
+  const again = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Save chessly-book.json' }).click();
+  expect(JSON.parse(readFileSync(await (await again).path(), 'utf8'))).toEqual(book);
 });

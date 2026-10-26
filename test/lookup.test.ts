@@ -36,12 +36,19 @@ describe('lookup', () => {
     ]);
   });
 
-  it('attaches the comment at the resulting position as the explanation, preferring the same study', () => {
+  it("explains the course side's move with the comment at the current position, preferring the same studies", () => {
     const [a] = index.candidates(keyAfter(['e4', 'e5', 'Nf3', 'Nc6']), 'white', only('course-a'));
     const bc4 = a.candidates[0];
     expect(bc4.studies.map(s => s.study.name)).toEqual(['Giuoco Fake', 'Knight First']);
-    expect(bc4.comments.map(c => c.text)).toEqual(['FAKE COMMENT A1: the bishop looks at f7.\n\nSecond fake paragraph.', 'FAKE COMMENT A4: back in the main line.']);
+    expect(bc4.comments.map(c => c.text)).toEqual(['FAKE COMMENT A1: the bishop will look at f7.\n\nSecond fake paragraph.', 'FAKE COMMENT A4: back in the main line.']);
     expect(bc4.studies[0].url).toBe('https://chessly.com/courses/course-a/chapters/ch-a1/studies/st-a1');
+  });
+
+  it("explains the opponent's reply with the comment at the position it leads to", () => {
+    const [a] = index.candidates(keyAfter(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4']), 'black', only('course-a'));
+    expect(a.mine).toBe(false);
+    expect(a.candidates[0].san).toBe('Bc5');
+    expect(a.candidates[0].comments.map(c => c.text)).toEqual(['FAKE COMMENT A2: opponent mirrors with Bc5; c3 prepares d4.']);
   });
 
   it('groups disagreeing courses separately and marks whose move it is', () => {
@@ -55,7 +62,8 @@ describe('lookup', () => {
   it('honours the repertoire filter', () => {
     expect(index.candidates(keyAfter(['e4', 'e5', 'Nf3', 'Nc6']), 'white', only('course-b')).map(g => g.course.id)).toEqual(['course-b']);
     expect(index.candidates(keyAfter(['e4', 'e5', 'Nf3', 'Nc6']), 'white', only())).toEqual([]);
-    expect(index.comments(keyAfter(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4']), only('course-c'))).toEqual([]);
+    expect(index.comments(keyAfter(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4']), only('course-b'))).toEqual([]);
+    expect(index.comments(keyAfter(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4']), only('course-c')).map(c => c.text)).toEqual(['FAKE COMMENT C1: counterattack e4.']);
   });
 
   it('lists every study containing a transposed position', () => {
