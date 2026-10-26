@@ -21,7 +21,7 @@ export interface ExportOptions {
   concurrency?: number;
   onProgress?: (p: ExportProgress) => void;
   signal?: AbortSignal;
-  /** Delay before retry n (1-based); injectable so tests don't wait. */
+  /** Pause after the n-th retryable failure in a row (1-based); injectable so tests don't wait. */
   retryDelayMs?: (attempt: number) => number;
 }
 
@@ -41,7 +41,14 @@ export class HttpError extends Error {
   }
 }
 
-const MAX_ATTEMPTS = 3;
+// Chessly's API rate-limits in windows: on a full export it answers ~125
+// requests, then returns 503 to everything for a while, repeatedly (252 of
+// ~1000 study requests in one run). The 503s carry no CORS headers, so the
+// browser reports them as a network error rather than a status. Retries
+// therefore have to outlast a whole block, which takes several attempts with
+// growing pauses.
+const MAX_ATTEMPTS = 8;
+const MAX_DELAY_MS = 30_000;
 
 // Only these read-only endpoints are ever requested. In particular nothing under
 // /progress is called and no lesson page is opened, since those register
@@ -53,24 +60,48 @@ const endpoints = {
   comments: (studyId: string) => `${CHESSLY_API_BASE}/openings/courses/studies/${studyId}/comments`,
 };
 
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (ms <= 0) return resolve();
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => (clearTimeout(t), reject(signal.reason)), { once: true });
+  });
+
+/**
+ * Returns a JSON getter whose calls share one cool-down. A retryable failure on
+ * any request pauses every request, because during a rate-limit block the other
+ * workers' requests fail too and only burn their own attempts. The pause grows
+ * with the number of failures in a row across all requests and resets on the
+ * first success, so a block costs a few long waits instead of many short ones.
+ */
 export function makeGetJson(opts: ExportOptions) {
   const doFetch = opts.fetch ?? ((url, init) => fetch(url, init));
-  const delay = opts.retryDelayMs ?? (n => 1000 * 2 ** (n - 1));
+  const delay = opts.retryDelayMs ?? (n => Math.min(MAX_DELAY_MS, 2000 * 2 ** (n - 1)));
+  let pausedUntil = 0;
+  let failStreak = 0;
   return async function getJson<T>(url: string): Promise<T> {
     for (let attempt = 1; ; attempt++) {
+      await sleep(pausedUntil - Date.now(), opts.signal);
       opts.signal?.throwIfAborted();
       let res: Response | undefined;
+      let error: unknown;
       try {
         // Auth is the user's chessly.com session cookie; there is no token to send.
         res = await doFetch(url, { credentials: 'include', signal: opts.signal });
       } catch (e) {
-        if (opts.signal?.aborted || attempt >= MAX_ATTEMPTS) throw e;
+        if (opts.signal?.aborted) throw e;
+        error = e;
       }
-      if (res?.ok) return (await res.json()) as T;
-      // 401/403/404 won't change on retry; rate limits and server errors might.
+      if (res?.ok) {
+        failStreak = 0;
+        return (await res.json()) as T;
+      }
+      // 401/403/404 won't change on retry; rate limits, server errors and
+      // CORS-less error responses (seen as network errors) might.
       if (res && !(res.status === 429 || res.status >= 500)) throw new HttpError(res.status, url);
-      if (attempt >= MAX_ATTEMPTS) throw new HttpError(res?.status ?? 0, url);
-      await new Promise(r => setTimeout(r, delay(attempt)));
+      if (attempt >= MAX_ATTEMPTS) throw error ?? new HttpError(res?.status ?? 0, url);
+      const retryAfter = Number(res?.headers.get('Retry-After')) * 1000 || 0;
+      pausedUntil = Math.max(pausedUntil, Date.now() + Math.max(retryAfter, delay(++failStreak)));
     }
   };
 }

@@ -24,7 +24,11 @@ export interface Candidate {
   course: BookCourse;
   /** Studies of `course` that teach this move here. */
   studies: StudyRef[];
-  /** Explanation: the comments at the resulting position, from the same studies where possible. */
+  /**
+   * Explanation, from the same studies where possible: for the course side's
+   * moves the comments at the current position, for opponent replies the
+   * comments at the resulting position.
+   */
   comments: CommentView[];
 }
 
@@ -103,7 +107,14 @@ export class BookIndex {
           g = { course, mine: course.color === turn, candidates: [] };
           groups.set(courseId, g);
         }
-        g.candidates.push({ san, next: m.next, course: g.course, studies, comments: this.explain(m.next, courseId, studies) });
+        // Chessly comments while it's the course side's turn: the comment at a
+        // position explains the opponent's last move and what to play now. All
+        // 13,528 of the course side's moves in a full export have a comment at the
+        // position before the move; only 23% have one after it. So the course
+        // side's moves are explained by the comment here, and the opponent's
+        // replies by the comment at the position they lead to.
+        const at = g.mine ? key : m.next;
+        g.candidates.push({ san, next: m.next, course: g.course, studies, comments: this.explain(at, courseId, studies) });
       }
     }
     // Earlier chapters/studies first: courses put their main line first.
@@ -113,8 +124,8 @@ export class BookIndex {
     return out;
   }
 
-  private explain(next: string, courseId: string, studies: StudyRef[]): CommentView[] {
-    const all = this.get(next)?.comments ?? [];
+  private explain(at: string, courseId: string, studies: StudyRef[]): CommentView[] {
+    const all = this.get(at)?.comments ?? [];
     const own = new Set(studies.map(s => s.idx));
     const pick = (pred: (r: StudyRef) => boolean) =>
       all.flatMap(c => {

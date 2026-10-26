@@ -51,6 +51,29 @@ describe('exporter', () => {
     expect(Object.values(book.positions).some(p => Object.values(p.moves ?? {}).some(m => m.src.includes(b1)))).toBe(false);
   });
 
+  it('rides out rate-limit blocks that look like network errors, pausing all workers together', async () => {
+    // Chessly's pattern: a burst of successes, then every request fails for a
+    // while, with no CORS headers, so fetch rejects instead of returning 503.
+    const api = mockFetch();
+    let served = 0;
+    let blockedUntil = 0;
+    let blockedCalls = 0;
+    const fetchFn = async (url: string, init?: RequestInit) => {
+      if (Date.now() < blockedUntil) {
+        blockedCalls++;
+        throw new TypeError('Failed to fetch');
+      }
+      if (++served % 6 === 0) blockedUntil = Date.now() + 40;
+      return api.fn(url, init);
+    };
+    const courses = (await fetchCourses({ fetch: api.fn })).filter(isReleased);
+    const { book, failures } = await exportBook(courses, { fetch: fetchFn, retryDelayMs: n => 15 * n });
+    expect(failures).toEqual([]);
+    expect({ ...book, exportedAt: '' }).toEqual({ ...buildFakeBook(), exportedAt: '' });
+    // With a shared pause, a block costs a handful of failed calls, not one per worker per short retry.
+    expect(blockedCalls).toBeLessThan(served);
+  });
+
   it('surfaces 401 when not logged in', async () => {
     const fetchFn = async () => new Response('', { status: 401 });
     await expect(fetchCourses({ fetch: fetchFn })).rejects.toBeInstanceOf(HttpError);

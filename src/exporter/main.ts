@@ -112,6 +112,7 @@ async function run() {
   const exportBtn = h('button', { className: 'primary', textContent: 'Export' });
   footer.replaceChildren(closeBtn, exportBtn);
   exportBtn.onclick = async () => {
+    let saveBtn: HTMLButtonElement | undefined;
     const selected = courses.filter(c => boxes.get(c.id)?.checked);
     if (!selected.length) return;
     exportBtn.disabled = true;
@@ -127,10 +128,17 @@ async function run() {
           status.textContent = `${p.done}/${p.total} · ${p.label}`;
         },
       });
-      download(JSON.stringify(book), 'chessly-book.json');
+      const json = JSON.stringify(book);
+      // The export runs for minutes, so by the time it finishes the browser no
+      // longer counts the Export click as a user gesture. Chrome lets the first
+      // download from a page through without one but silently blocks repeats,
+      // so the Save button (a fresh click) is the path that always works.
+      download(json, 'chessly-book.json');
+      saveBtn = h('button', { className: 'primary', textContent: 'Save chessly-book.json', onclick: () => download(json, 'chessly-book.json') });
       const n = Object.keys(book.positions).length;
       body.replaceChildren(
-        h('p', { textContent: `Done: ${book.courses.length} course(s), ${book.studies.length} studies, ${n} positions. chessly-book.json has been downloaded.` }),
+        h('p', { textContent: `Done: ${book.courses.length} course(s), ${book.studies.length} studies, ${n} positions.` }),
+        h('p', { textContent: 'Your browser should be saving chessly-book.json. If it isn’t in your downloads, click Save.' }),
         h('p', { className: 'muted', textContent: 'Import it in Chessly Explorer. Keep the file private: it contains paid course content.' }),
         ...(failures.length
           ? [h('p', { className: 'error', textContent: `${failures.length} study/studies could not be downloaded and are missing:` }), h('ul', {}, ...failures.map(f => h('li', { textContent: f })))]
@@ -140,7 +148,7 @@ async function run() {
       if (abort.signal.aborted) return;
       body.replaceChildren(h('p', { className: 'error', textContent: `Export failed: ${e instanceof Error ? e.message : e}` }));
     }
-    footer.replaceChildren(closeBtn);
+    footer.replaceChildren(closeBtn, ...(saveBtn ? [saveBtn] : []));
   };
 }
 

@@ -95,6 +95,10 @@ export function App() {
     [index, key, pos, active],
   );
   const comments = useMemo(() => index?.comments(key, active) ?? [], [index, key, active]);
+  const shownInline = useMemo(
+    () => new Set(groups.flatMap(g => g.candidates.flatMap(c => c.comments.map(cm => cm.text)))),
+    [groups],
+  );
   const status = useMemo(() => (index ? bookStatus(toSteps(path), index, active) : ({ kind: 'in-book' } as const)), [index, path, active]);
   const devs = useMemo(() => (index ? firstDeviations(toSteps(line), index, active) : {}), [index, line, active]);
   const deviationMarks = useMemo(() => {
@@ -378,6 +382,7 @@ export function App() {
           <WhyThatMove
             lastMove={node.san}
             comments={comments}
+            shownInline={shownInline}
             showMarks={showMarks}
             onToggleMarks={v => {
               setShowMarks(v);
@@ -392,6 +397,8 @@ export function App() {
         <PasteDialog
           onLoad={t => {
             loadTree(t);
+            // A pasted line is a way to reach a position, so land where it ends.
+            setCurrent(mainlineFrom(t, t.root).at(-1)?.id ?? t.root);
             setPaste(false);
           }}
           onClose={() => setPaste(false)}
