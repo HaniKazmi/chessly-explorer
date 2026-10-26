@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-bookmarklet/
+public/exporter/
+test-results/
+playwright-report/
+*.tsbuildinfo
+
+# Exported Chessly course content is paid material. The one committed copy is
+# data/chessly-book.json (added with `npm run book:add`); stray exports elsewhere
+# in the tree stay out.
+chessly-book.json
+*.book.json
+!data/chessly-book.json
