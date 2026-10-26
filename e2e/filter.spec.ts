@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import { buildFakeBook } from '../test/fixtures/chessly';
 
 test('repertoire filter persists, auto-orients, and drives the out-of-book banner', async ({ page }) => {
+  // Start without a deployed book, whatever data/ holds.
+  await page.route('**/book.json', route => route.fulfill({ status: 404 }));
   await page.goto('/');
   await page.getByTestId('book-file').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(buildFakeBook())) });
   // Deactivate both White courses: only the Black course remains, so the board turns around.

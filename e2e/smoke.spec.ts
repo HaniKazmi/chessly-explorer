@@ -10,6 +10,8 @@ async function clickSquare(page: Page, square: string) {
 }
 
 test('import a book, set up a position, see and play the course move', async ({ page }) => {
+  // Start without a deployed book, whatever data/ holds.
+  await page.route('**/book.json', route => route.fulfill({ status: 404 }));
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'No courses imported yet' })).toBeVisible();
 
