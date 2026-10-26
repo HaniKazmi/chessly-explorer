@@ -9,6 +9,7 @@ import { BookIndex, type ActiveCourses } from './lib/bookIndex';
 import { arrowSquares, moveFromSquares, needsPromotion, positionFromFen, positionKey, resolveBookMove } from './lib/chess';
 import { bookStatus, firstDeviations, type LineStep } from './lib/deviation';
 import { editorStateFromFen, type EditorState } from './lib/editorSetup';
+import { fetchBundledBook, newerBook } from './lib/bundledBook';
 import { clearBook, loadBook, loadPref, saveBook, savePref } from './lib/storage';
 import { addMove, deleteNode, lineThrough, mainlineFrom, newTree, pathTo, promote, type GameTree, type MoveNode } from './lib/tree';
 import { validateBook, type Book, type Color } from './shared/book';
@@ -64,12 +65,26 @@ export function App() {
   const [boardNonce, setBoardNonce] = useState(0);
 
   useEffect(() => {
-    loadBook()
-      .then(b => {
-        if (b && !validateBook(b)) setBook(b);
-      })
-      .catch(() => undefined)
-      .finally(() => setLoaded(true));
+    const stored = loadBook()
+      .then(b => (b && !validateBook(b) ? b : undefined))
+      .catch(() => undefined);
+    // A stored book shows at once; the deployed one replaces it when newer.
+    // Without a stored book, wait for the deployed one rather than flashing
+    // the empty import screen.
+    stored.then(b => {
+      if (b) {
+        setBook(b);
+        setLoaded(true);
+      }
+    });
+    Promise.all([stored, fetchBundledBook()]).then(async ([s, bundled]) => {
+      const pick = newerBook(s, bundled);
+      if (pick && pick !== s) {
+        setBook(pick);
+        await saveBook(pick).catch(() => undefined);
+      }
+      setLoaded(true);
+    });
   }, []);
 
   const index = useMemo(() => (book ? new BookIndex(book) : null), [book]);

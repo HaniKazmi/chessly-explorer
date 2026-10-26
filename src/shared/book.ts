@@ -54,7 +54,10 @@ export interface BookComment {
 export interface BookPosition {
   /** Keyed by SAN as written by Chessly. */
   moves?: Record<string, BookMove>;
-  /** Comments explain the move that led to this position. */
+  /**
+   * Comments shown at this position. At the course side's turn (most of them)
+   * they explain the opponent's last move and what the course plays next.
+   */
   comments?: BookComment[];
 }
 

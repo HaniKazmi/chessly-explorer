@@ -94,12 +94,36 @@ API authenticates by cookie.
 If chessly.com ever blocks bookmarklets (some sites' Content Security Policy does),
 use the console snippet.
 
+## The book in this repo
+
+`data/chessly-book.json` is the book the app ships with: every device that opens
+the app gets the courses without importing anything. On each start the app
+checks the deployed `book.json` (a 304 when nothing changed) and keeps whichever
+book was exported later, its stored copy or the deployed one. A manual import
+on the **Book** screen still works and wins until a newer deploy.
+
+To refresh it after Chessly adds or changes courses:
+
+```sh
+# run the bookmarklet on chessly.com, then:
+npm run book:add -- ~/Downloads/chessly-book.json
+git add data/chessly-book.json && git commit -m "Update course book"
+```
+
+`book:add` refuses an export in which any study came back empty (a failed
+download during export) unless you pass `--allow-missing`, and prints the
+course, study and position counts before and after.
+
 ## Privacy
 
-`chessly-book.json` contains paid course content. **Keep it local**: don't commit
-it, share it or upload it anywhere. `.gitignore` excludes `chessly-book.json` and
-`*.book.json`, and the deployed app contains no course data — the book lives only
-in the browser you import it into (IndexedDB).
+The book is paid course content. It is committed only because this repository
+is private; making the repository public, or adding collaborators, shares it.
+`.gitignore` keeps every other `chessly-book.json` / `*.book.json` out, so stray
+exports in the working tree aren't committed by accident.
+
+A build includes the book as `book.json` whenever `data/chessly-book.json`
+exists, so **anyone who can reach a deployment can download the course
+content**. Put any deployment behind access control (below).
 
 ## Hosting
 
@@ -109,7 +133,11 @@ The build is a static site with relative paths, so it works from any folder.
   server (`npx serve dist`).
 - **Cloudflare Pages**: create a Pages project from this repo with build command
   `npm run build` and output directory `dist`. (Or `npx wrangler pages deploy dist`.)
-  The deployed site holds only the app; each device imports the book file itself.
+  Then, before sharing the URL anywhere, protect it with **Cloudflare Access**
+  (Zero Trust → Access → Applications → add a self-hosted application for the
+  `*.pages.dev` hostname and its preview subdomains, with a policy allowing only
+  your email). Access is free for up to 50 users, and the app works unchanged
+  behind it: phones sign in once with an emailed code.
 
 Service workers (offline support) need HTTPS or `localhost`.
 
