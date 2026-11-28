@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { moveLabel, type GameTree, type MoveNode } from '../lib/tree';
 
 interface Props {
@@ -51,9 +51,23 @@ export function MoveTree({ tree, current, onSelect, marks }: Props) {
     return out;
   };
 
+  // On phones the list is a short scrolling box, so keep the current move in
+  // view. Only the box scrolls: scrollIntoView would move the page too and
+  // pull the board out of sight.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    const cur = el?.querySelector<HTMLElement>('.move.current');
+    if (!el || !cur || el.scrollHeight <= el.clientHeight) return;
+    // .move-tree is position: relative, so offsetTop is measured from the box.
+    const top = cur.offsetTop;
+    if (top < el.scrollTop) el.scrollTop = top - 4;
+    else if (top + cur.offsetHeight > el.scrollTop + el.clientHeight) el.scrollTop = top + cur.offsetHeight - el.clientHeight + 4;
+  }, [current, tree]);
+
   const moves = line(tree.root, true);
   return (
-    <div className="move-tree" aria-label="Moves">
+    <div className="move-tree" aria-label="Moves" ref={box}>
       {moves.length ? moves : <span className="muted">Play a move on the board, or paste a PGN.</span>}
     </div>
   );

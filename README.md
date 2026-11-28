@@ -38,6 +38,11 @@ month per device, and the app keeps a copy in IndexedDB so it works offline.
 - **Repertoire filter** – choose the active courses (remembered); the board turns
   to your colour when only one colour is active; inactive courses' moves are listed
   greyed out.
+- **Saved analyses** – save the move tree (every variation, and where you were
+  in it) on the device, load or delete saved ones, and copy or download any
+  analysis as PGN. The analysis on the board is also kept across reloads.
+- **Phone layout** – one-row header with a menu, the course moves directly under
+  the board, and the step buttons pinned to the bottom of the screen.
 - **Google sign-in** – the book loads from Drive after signing in, and updates
   when a new version is uploaded there.
 - **Offline / phone** – installable PWA; the book is stored in IndexedDB.

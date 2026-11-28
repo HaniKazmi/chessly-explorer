@@ -5,6 +5,7 @@ import type { Key } from 'chessground/types';
 import { chessgroundDests } from 'chessops/compat';
 import { INITIAL_FEN } from 'chessops/fen';
 import type { NormalMove, Role, SquareName } from 'chessops/types';
+import { defaultName, getAnalysis, loadWorking, sameTree, saveAnalysis, saveWorking, type SavedAnalysis } from './lib/analyses';
 import { BookIndex, type ActiveCourses } from './lib/bookIndex';
 import { arrowSquares, moveFromSquares, needsPromotion, positionFromFen, positionKey, resolveBookMove } from './lib/chess';
 import { bookStatus, firstDeviations, type LineStep } from './lib/deviation';
@@ -25,8 +26,9 @@ import {
   type Session,
 } from './lib/remoteBook';
 import { clearBook, loadBook, loadPref, saveBook, savePref } from './lib/storage';
-import { addMove, deleteNode, lineThrough, mainlineFrom, newTree, pathTo, promote, type GameTree, type MoveNode } from './lib/tree';
+import { addMove, deleteNode, lineThrough, mainlineFrom, moveLabel, newTree, pathTo, promote, type GameTree, type MoveNode } from './lib/tree';
 import { validateBook, type Book, type Color } from './shared/book';
+import { AnalysesDialog } from './components/AnalysesDialog';
 import { Chessboard } from './components/Chessboard';
 import { Candidates, GameCheck, OutOfBook, Transpositions, WhyThatMove } from './components/CoursePanel';
 import { CourseFilter } from './components/CourseFilter';
@@ -67,16 +69,32 @@ export function App() {
   const [showImport, setShowImport] = useState(false);
   const [inactive, setInactive] = useState<string[]>(() => loadPref('inactiveCourses', []));
   const [mode, setMode] = useState<'play' | 'edit'>('play');
-  const [tree, setTree] = useState<GameTree>(() => newTree(INITIAL_FEN));
-  const [current, setCurrent] = useState(tree.root);
+  // The analysis on the board survives reloads (see loadWorking).
+  const [working] = useState(loadWorking);
+  const [tree, setTree] = useState<GameTree>(() => working?.tree ?? newTree(INITIAL_FEN));
+  const [current, setCurrent] = useState(() => working?.current ?? tree.root);
   const [editor, setEditor] = useState<EditorState>(() => editorStateFromFen(INITIAL_FEN));
-  const [orientation, setOrientation] = useState<Color>('white');
+  const [orientation, setOrientation] = useState<Color>(() => working?.orientation ?? 'white');
+  /** The saved analysis the board came from, as last saved: tells unsaved changes apart. */
+  const [saved, setSaved] = useState<SavedAnalysis | undefined>();
+  const [analysesOpen, setAnalysesOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [showMarks, setShowMarks] = useState<boolean>(() => loadPref('showMarks', true));
   const [paste, setPaste] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [promotion, setPromotion] = useState<{ orig: SquareName; dest: SquareName } | null>(null);
   // Bumped to force the board back to the tree's position (e.g. after a cancelled promotion).
   const [boardNonce, setBoardNonce] = useState(0);
+
+  useEffect(() => {
+    if (working?.savedId) getAnalysis(working.savedId).then(setSaved, () => undefined);
+  }, [working]);
+
+  useEffect(() => {
+    saveWorking({ tree, current, orientation, savedId: saved?.id });
+  }, [tree, current, orientation, saved?.id]);
+
+  const dirty = !!saved && !sameTree(tree, saved.tree);
 
   const [session, setSession] = useState<Session | undefined>(() => (REMOTE_CONFIGURED ? loadSession() : undefined));
   const [signInReady, setSignInReady] = useState(false);
@@ -285,10 +303,22 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const loadTree = (t: GameTree) => {
+  /**
+   * Replaces the analysis on the board. Unsaved changes to a saved analysis
+   * are confirmed first; an analysis that was never saved is replaced freely,
+   * as playing over it always has.
+   */
+  const loadTree = (t: GameTree, at: string = t.root, from?: SavedAnalysis): boolean => {
+    if (dirty && !confirm(`Discard unsaved changes to “${saved!.name}”?`)) return false;
     setTree(t);
-    setCurrent(t.root);
+    setCurrent(at);
+    setSaved(from);
     setMode('play');
+    return true;
+  };
+
+  const saveCurrent = async (name: string, asNew: boolean) => {
+    setSaved(await saveAnalysis({ id: asNew ? undefined : saved?.id, name, tree, current, orientation }));
   };
 
   const startEdit = () => {
@@ -322,37 +352,54 @@ export function App() {
 
   if (!loaded) return <div className="loading">Loading…</div>;
 
+  const actions = (
+    <>
+      <button type="button" onClick={() => setPaste(true)}>
+        Paste
+      </button>
+      <button type="button" onClick={() => setAnalysesOpen(true)}>
+        Saved{dirty ? ' •' : ''}
+      </button>
+      <button type="button" className="narrow-only" onClick={() => loadTree(newTree(INITIAL_FEN))}>
+        New analysis
+      </button>
+      <button type="button" onClick={() => setFilterOpen(o => !o)} aria-expanded={filterOpen}>
+        Courses {active ? `${active.size}/${index!.courses.length}` : ''}
+      </button>
+      <button type="button" onClick={() => setShowImport(true)}>
+        Book
+      </button>
+      {REMOTE_CONFIGURED && !session && (
+        <button type="button" className="primary" onClick={signIn} disabled={!signInReady || signingIn} title="Sign in to get book updates">
+          Sign in
+        </button>
+      )}
+    </>
+  );
+
   const header = (
     <header className="app-header">
       <h1>Chessly Explorer</h1>
       {book && !showImport && (
-        <nav>
+        <>
           <div className="segmented" role="group" aria-label="Mode">
             <button type="button" className={mode === 'play' ? 'active' : ''} onClick={() => setMode('play')}>
               Explore
             </button>
             <button type="button" className={mode === 'edit' ? 'active' : ''} onClick={() => (mode === 'edit' ? undefined : startEdit())}>
-              Edit position
+              Edit<span className="wide-only"> position</span>
             </button>
           </div>
-          <button type="button" onClick={() => setPaste(true)}>
-            Paste
+          {/* Inline on wide screens; behind the menu button on phones. */}
+          <button type="button" className="menu-toggle" aria-label="Menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(o => !o)}>
+            ☰
           </button>
-          <div className="popover-anchor">
-            <button type="button" onClick={() => setFilterOpen(o => !o)} aria-expanded={filterOpen}>
-              Courses {active ? `${active.size}/${index!.courses.length}` : ''}
-            </button>
-            {filterOpen && index && <CourseFilter courses={index.courses} inactive={inactive} onChange={setInactivePersist} onClose={() => setFilterOpen(false)} />}
-          </div>
-          <button type="button" onClick={() => setShowImport(true)}>
-            Book
-          </button>
-          {REMOTE_CONFIGURED && !session && (
-            <button type="button" className="primary" onClick={signIn} disabled={!signInReady || signingIn} title="Sign in to get book updates">
-              Sign in
-            </button>
-          )}
-        </nav>
+          {menuOpen && <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />}
+          <nav className={`actions ${menuOpen ? 'open' : ''}`} onClick={() => setMenuOpen(false)}>
+            {actions}
+          </nav>
+          {filterOpen && index && <CourseFilter courses={index.courses} inactive={inactive} onChange={setInactivePersist} onClose={() => setFilterOpen(false)} />}
+        </>
       )}
     </header>
   );
@@ -406,7 +453,7 @@ export function App() {
   return (
     <div className="app">
       {header}
-      <div className="layout">
+      <div className="layout explore-layout">
         <section className="board-col">
           <div className="board-wrap">
             <Chessboard config={config} />
@@ -447,6 +494,9 @@ export function App() {
             <button type="button" title="Back (←)" onClick={() => go(node.parent ?? undefined)}>
               ◀
             </button>
+            <span className="where" aria-live="polite">
+              {node.san ? moveLabel(node, true) : 'Start'}
+            </span>
             <button type="button" title="Forward (→)" onClick={() => go(node.children[0])}>
               ▶
             </button>
@@ -456,14 +506,22 @@ export function App() {
             <button type="button" title="Flip board" onClick={() => setOrientation(o => (o === 'white' ? 'black' : 'white'))}>
               ⇅
             </button>
-            <button type="button" onClick={startEdit}>
+            <button type="button" className="wide-only" onClick={startEdit}>
               Edit
             </button>
-            <button type="button" title="New game from the start position" onClick={() => loadTree(newTree(INITIAL_FEN))}>
+            <button type="button" className="wide-only" title="New analysis from the start position" onClick={() => loadTree(newTree(INITIAL_FEN))}>
               New
             </button>
           </div>
+        </section>
+        <section className="moves-col">
           <div className="card moves-card">
+            {saved && (
+              <div className="analysis-name">
+                {saved.name}
+                {dirty && <span className="muted"> · unsaved changes</span>}
+              </div>
+            )}
             <MoveTree tree={tree} current={current} onSelect={setCurrent} marks={deviationMarks} />
             {node.parent && (
               <div className="row small">
@@ -508,13 +566,25 @@ export function App() {
       </div>
       {paste && (
         <PasteDialog
-          onLoad={t => {
-            loadTree(t);
-            // A pasted line is a way to reach a position, so land where it ends.
-            setCurrent(mainlineFrom(t, t.root).at(-1)?.id ?? t.root);
-            setPaste(false);
-          }}
+          // A pasted line is a way to reach a position, so land where it ends.
+          onLoad={t => loadTree(t, mainlineFrom(t, t.root).at(-1)?.id ?? t.root) && setPaste(false)}
           onClose={() => setPaste(false)}
+        />
+      )}
+      {analysesOpen && (
+        <AnalysesDialog
+          tree={tree}
+          saved={saved}
+          dirty={dirty}
+          suggestedName={defaultName(tree)}
+          onSave={saveCurrent}
+          onLoad={a => {
+            if (!loadTree(a.tree, a.current, a)) return;
+            setOrientation(a.orientation);
+            setAnalysesOpen(false);
+          }}
+          onDeleted={id => saved?.id === id && setSaved(undefined)}
+          onClose={() => setAnalysesOpen(false)}
         />
       )}
     </div>

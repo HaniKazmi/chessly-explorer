@@ -203,7 +203,7 @@ export function Editor({ state, onChange, orientation, onFlip, onPlay, onCancel 
               {validation.error}
             </p>
           )}
-          <div className="row">
+          <div className="row editor-actions">
             <button type="button" className="primary" disabled={!validation.ok} onClick={() => validation.ok && onPlay(validation.fen)}>
               Done — explore from here
             </button>

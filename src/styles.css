@@ -31,6 +31,8 @@ html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.
 button, input, select, textarea { font: inherit; color: inherit; }
 button {
   padding: 5px 11px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); cursor: pointer;
+  /* No double-tap zoom on buttons, so tapping ▶ quickly steps rather than zooms. */
+  touch-action: manipulation;
 }
 button:hover:not(:disabled) { border-color: var(--muted); }
 button:disabled { opacity: .5; cursor: default; }
@@ -44,11 +46,14 @@ code { font-size: .9em; }
 .loading { padding: 40px; text-align: center; }
 
 .app-header {
-  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; position: relative;
   padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--card);
 }
 .app-header h1 { font-size: 18px; margin: 0; margin-right: auto; }
-.app-header nav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.app-header .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.app-header > .popover { right: 16px; top: 100%; }
+.menu-toggle, .menu-backdrop, .narrow-only { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .segmented { display: inline-flex; }
 .segmented button { border-radius: 0; }
 .segmented button:first-child { border-radius: 6px 0 0 6px; }
@@ -59,12 +64,14 @@ code { font-size: .9em; }
   grid-template-columns: minmax(280px, min(calc(100vh - 140px), 640px)) minmax(300px, 1fr);
   max-width: 1300px; margin: 0 auto; align-items: start;
 }
+/* Board and moves on the left, the course panel beside them. */
+.explore-layout { grid-template-areas: "board panel" "moves panel"; grid-template-rows: auto 1fr; row-gap: 10px; }
+.explore-layout .board-col { grid-area: board; }
+.explore-layout .panel-col { grid-area: panel; }
+.explore-layout .moves-col { grid-area: moves; }
 /* Leaves room for the two piece palettes above and below the board. */
 .editor-layout { grid-template-columns: minmax(280px, min(calc(100vh - 330px), 640px)) minmax(300px, 1fr); }
-@media (max-width: 760px) {
-  .layout, .editor-layout { grid-template-columns: 1fr; padding: 8px; gap: 10px; }
-}
-.board-col, .panel-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.board-col, .panel-col, .moves-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 
 .board-wrap { position: relative; width: 100%; aspect-ratio: 1; }
 .board { width: 100%; height: 100%; }
@@ -73,8 +80,10 @@ code { font-size: .9em; }
    Keep them within the board and put each in its square's bottom-right corner. */
 .cg-wrap coords.files { left: 0; }
 .cg-wrap coords.files coord { text-align: right; padding-right: 3px; }
-.toolbar { display: flex; gap: 6px; flex-wrap: wrap; }
+.toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .toolbar button { min-width: 40px; }
+.toolbar .where { min-width: 72px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.analysis-name { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
 
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
 .card h2 { font-size: 15px; margin: 0 0 8px; }
@@ -113,7 +122,7 @@ li.inactive { opacity: .6; }
 .banner.warn { background: var(--warn-bg); border: 1px solid var(--warn-border); }
 .banner.neutral { background: var(--card); border: 1px dashed var(--border); color: var(--muted); }
 
-.move-tree { line-height: 1.9; }
+.move-tree { line-height: 1.9; position: relative; }
 .move-tree .move { border: 0; background: none; padding: 1px 4px; border-radius: 4px; }
 .move-tree .move.current { background: var(--accent); color: #fff; }
 .move-tree .move.flagged { text-decoration: underline wavy var(--threat); }
@@ -163,3 +172,52 @@ label.disabled { opacity: .5; }
 .dropzone.drag { border-color: var(--accent); }
 .file-button { display: inline-block; padding: 5px 11px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
 .file-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+/* Saved analyses */
+.modal.analyses { max-height: calc(100vh - 32px); overflow: auto; }
+.modal.analyses section + section { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 4px; }
+.modal.analyses h3 { font-size: 14px; margin: 10px 0 6px; }
+.modal.analyses .field input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+.saved-list { list-style: none; margin: 0; padding: 0; }
+.saved-list li { display: flex; gap: 6px; align-items: stretch; border-bottom: 1px solid var(--border); }
+.saved-list li.current .saved-name::after { content: ' (open)'; color: var(--muted); font-weight: 400; }
+.saved-open { flex: 1; min-width: 0; text-align: left; border: 0; background: none; padding: 8px 4px; display: flex; flex-direction: column; }
+.saved-name { font-weight: 600; overflow-wrap: anywhere; }
+.small { font-size: 13px; }
+button.icon { border: 0; background: none; padding: 0 10px; }
+
+/* Phones: one header row, the course panel right under the board, and the
+   step buttons pinned to the bottom edge within thumb reach. */
+@media (max-width: 760px) {
+  .layout, .editor-layout { grid-template-columns: 1fr; padding: 8px; gap: 10px; }
+  .explore-layout { grid-template-areas: "board" "panel" "moves"; grid-template-rows: none; }
+  /* Room for the fixed toolbar, and the iPhone home indicator below it. */
+  .explore-layout, .editor-layout { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+
+  .app-header { flex-wrap: nowrap; gap: 8px; padding: 6px 8px; }
+  .app-header h1 { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .wide-only { display: none; }
+  .narrow-only { display: inline-block; }
+  .menu-toggle { display: inline-block; font-size: 18px; padding: 4px 12px; }
+  .app-header .actions { display: none; }
+  .app-header .actions.open {
+    display: flex; flex-direction: column; align-items: stretch; position: absolute; right: 8px; top: calc(100% + 4px);
+    z-index: 60; min-width: 200px; padding: 6px; gap: 4px; background: var(--card);
+    border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.2);
+  }
+  .app-header .actions.open button { text-align: left; padding: 10px 12px; }
+  .menu-backdrop { display: block; position: fixed; inset: 0; z-index: 55; }
+  .app-header > .popover { right: 8px; }
+
+  .explore-layout .toolbar, .editor-actions {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; margin: 0; flex-wrap: nowrap; justify-content: space-between;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--border);
+  }
+  .explore-layout .toolbar button { flex: 1; min-height: 44px; font-size: 18px; }
+  .explore-layout .toolbar .where { flex: 1.6; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .editor-actions button { flex: 1; min-height: 44px; }
+
+  .move-tree { max-height: 40vh; overflow-y: auto; }
+  .move-tree .move { padding: 4px 6px; }
+  .candidate .san { min-height: 40px; }
+}
