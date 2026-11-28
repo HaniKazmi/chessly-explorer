@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "npm run build:bookmarklet && tsc -p tsconfig.json && vite build",
     "build:bookmarklet": "vite build --config vite.bookmarklet.config.ts && node scripts/make-bookmarklet.mjs",
-    "book:add": "node scripts/add-book.mjs",
+    "book:check": "node scripts/check-book.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",

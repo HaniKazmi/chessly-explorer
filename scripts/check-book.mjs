@@ -1,11 +1,10 @@
-// Checks an exported chessly-book.json and stores it as the book the app ships
-// with: npm run book:add -- ~/Downloads/chessly-book.json
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+// Checks an exported chessly-book.json before it is uploaded to Drive as the
+// book every device loads: npm run book:check -- ~/Downloads/chessly-book.json
+import { readFileSync } from 'node:fs';
 
 const src = process.argv[2];
-const dest = new URL('../data/chessly-book.json', import.meta.url);
 if (!src) {
-  console.error('Usage: npm run book:add -- <path to chessly-book.json>');
+  console.error('Usage: npm run book:check -- <path to chessly-book.json>');
   process.exit(1);
 }
 
@@ -20,12 +19,8 @@ if (problem) {
   process.exit(1);
 }
 
-const stats = b => ({ courses: b.courses.length, studies: b.studies.length, positions: Object.keys(b.positions).length, exportedAt: b.exportedAt });
-const next = stats(book);
-const prev = existsSync(dest) ? stats(JSON.parse(readFileSync(dest, 'utf8'))) : undefined;
-
 // A study listed in a course but contributing no position means its download
-// failed during export; shipping that book would silently drop lines.
+// failed during export; uploading that book would silently drop lines.
 const used = new Set();
 for (const p of Object.values(book.positions)) {
   for (const m of Object.values(p.moves ?? {})) m.src.forEach(i => used.add(i));
@@ -38,11 +33,7 @@ if (empty.length && !process.argv.includes('--allow-missing')) {
   process.exit(1);
 }
 
-// One key per line: re-exports then diff by position instead of as one
-// multi-megabyte line.
-mkdirSync(new URL('../data/', import.meta.url), { recursive: true });
-writeFileSync(dest, JSON.stringify(book, null, 1) + '\n');
-
-const fmt = s => `${s.courses} courses, ${s.studies} studies, ${s.positions} positions (exported ${s.exportedAt})`;
-if (prev) console.log(`was: ${fmt(prev)}`);
-console.log(`now: ${fmt(next)} → data/chessly-book.json`);
+console.log(
+  `OK: ${book.courses.length} courses, ${book.studies.length} studies, ${Object.keys(book.positions).length} positions (exported ${book.exportedAt}).`,
+);
+console.log('Upload it to Google Drive, over the existing book with Manage versions → Upload new version.');

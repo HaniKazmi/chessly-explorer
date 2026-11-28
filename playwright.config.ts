@@ -10,5 +10,7 @@ export default defineConfig({
     url: 'http://localhost:4173',
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
+    // Points the build at the stand-in sign-in and book server in e2e/fakeBackend.ts.
+    env: { VITE_BOOK_URL: 'https://book.test', VITE_GOOGLE_CLIENT_ID: 'test-client' },
   },
 });

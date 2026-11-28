@@ -9,7 +9,21 @@ import { BookIndex, type ActiveCourses } from './lib/bookIndex';
 import { arrowSquares, moveFromSquares, needsPromotion, positionFromFen, positionKey, resolveBookMove } from './lib/chess';
 import { bookStatus, firstDeviations, type LineStep } from './lib/deviation';
 import { editorStateFromFen, type EditorState } from './lib/editorSetup';
-import { fetchBundledBook, newerBook } from './lib/bundledBook';
+import { prepareSignIn, requestAccessToken } from './lib/googleSignIn';
+import {
+  clearSession,
+  createSession,
+  fetchRemoteBook,
+  GOOGLE_CLIENT_ID,
+  loadEtag,
+  loadSession,
+  newerBook,
+  REMOTE_CONFIGURED,
+  saveEtag,
+  saveSession,
+  sessionEmail,
+  type Session,
+} from './lib/remoteBook';
 import { clearBook, loadBook, loadPref, saveBook, savePref } from './lib/storage';
 import { addMove, deleteNode, lineThrough, mainlineFrom, newTree, pathTo, promote, type GameTree, type MoveNode } from './lib/tree';
 import { validateBook, type Book, type Color } from './shared/book';
@@ -64,28 +78,86 @@ export function App() {
   // Bumped to force the board back to the tree's position (e.g. after a cancelled promotion).
   const [boardNonce, setBoardNonce] = useState(0);
 
+  const [session, setSession] = useState<Session | undefined>(() => (REMOTE_CONFIGURED ? loadSession() : undefined));
+  const [signInReady, setSignInReady] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [remoteError, setRemoteError] = useState<string | null>(null);
+
   useEffect(() => {
     const stored = loadBook()
       .then(b => (b && !validateBook(b) ? b : undefined))
       .catch(() => undefined);
-    // A stored book shows at once; the deployed one replaces it when newer.
-    // Without a stored book, wait for the deployed one rather than flashing
-    // the empty import screen.
+    // A stored book shows at once; the one from Drive replaces it when newer.
+    // Without a stored book, wait for Drive rather than flashing the import
+    // screen.
     stored.then(b => {
-      if (b) {
-        setBook(b);
+      if (b) setBook(b);
+      if (b || !session) setLoaded(true);
+    });
+    if (!session) return;
+    let cancelled = false;
+    stored
+      // Only claim to hold a version when there is a stored copy: storage can
+      // be cleared under the remembered ETag, and a 304 would then leave the
+      // device with no book at all.
+      .then(async s => [s, await fetchRemoteBook(session, s ? loadEtag() : undefined)] as const)
+      .then(async ([s, r]) => {
+        if (cancelled) return;
+        if (r.kind === 'book') {
+          const pick = newerBook(s, r.book);
+          if (pick && pick !== s) {
+            setBook(pick);
+            await saveBook(pick).catch(() => undefined);
+          }
+          saveEtag(r.etag);
+          setRemoteError(null);
+        } else if (r.kind === 'signed-out') {
+          clearSession();
+          setSession(undefined);
+          setAuthError('Your sign-in has expired. Sign in again to get book updates.');
+        } else if (r.kind === 'error') setRemoteError(r.message);
         setLoaded(true);
-      }
-    });
-    Promise.all([stored, fetchBundledBook()]).then(async ([s, bundled]) => {
-      const pick = newerBook(s, bundled);
-      if (pick && pick !== s) {
-        setBook(pick);
-        await saveBook(pick).catch(() => undefined);
-      }
-      setLoaded(true);
-    });
-  }, []);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session]);
+
+  // The popup has to open straight from the click, so GIS is loaded ahead of
+  // it, and only while there is no session to use.
+  useEffect(() => {
+    if (!REMOTE_CONFIGURED || session) return;
+    prepareSignIn(GOOGLE_CLIENT_ID!).then(
+      () => setSignInReady(true),
+      (e: Error) => setAuthError(e.message),
+    );
+  }, [session]);
+
+  const signIn = async () => {
+    setAuthError(null);
+    setSigningIn(true);
+    try {
+      // Called before any await, so the popup still counts as following the click.
+      const token = requestAccessToken();
+      const s = await createSession(await token);
+      saveSession(s);
+      setSession(s);
+    } catch (e) {
+      setAuthError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const signOut = async () => {
+    clearSession();
+    setSession(undefined);
+    // The book came with the sign-in, so it leaves with it.
+    await clearBook().catch(() => undefined);
+    saveEtag(undefined);
+    setBook(null);
+  };
 
   const index = useMemo(() => (book ? new BookIndex(book) : null), [book]);
   const active: ActiveCourses = useMemo(
@@ -239,6 +311,7 @@ export function App() {
 
   const removeBook = async () => {
     await clearBook();
+    saveEtag(undefined);
     setBook(null);
   };
 
@@ -274,6 +347,11 @@ export function App() {
           <button type="button" onClick={() => setShowImport(true)}>
             Book
           </button>
+          {REMOTE_CONFIGURED && !session && (
+            <button type="button" className="primary" onClick={signIn} disabled={!signInReady || signingIn} title="Sign in to get book updates">
+              Sign in
+            </button>
+          )}
         </nav>
       )}
     </header>
@@ -283,7 +361,26 @@ export function App() {
     return (
       <div className="app">
         {header}
-        <ImportScreen book={book} onImport={importBook} onRemove={removeBook} onClose={book ? () => setShowImport(false) : undefined} />
+        <ImportScreen
+          book={book}
+          onImport={importBook}
+          onRemove={removeBook}
+          onClose={book ? () => setShowImport(false) : undefined}
+          account={
+            REMOTE_CONFIGURED
+              ? {
+                  email: session ? sessionEmail(session) : undefined,
+                  expiresAt: session?.expiresAt,
+                  signedIn: !!session,
+                  ready: signInReady,
+                  busy: signingIn,
+                  error: authError ?? remoteError,
+                  onSignIn: signIn,
+                  onSignOut: signOut,
+                }
+              : undefined
+          }
+        />
       </div>
     );
   }
@@ -391,6 +488,7 @@ export function App() {
           </div>
         </section>
         <section className="panel-col">
+          {(authError ?? remoteError) && <div className="banner neutral">{authError ?? remoteError}</div>}
           {active && active.size === 0 && <div className="banner neutral">No courses are active. Choose some under “Courses”.</div>}
           <OutOfBook status={status} onJump={i => go(path[i]?.id)} />
           <Candidates groups={groups} inactive={inactiveGroups} onPlay={playBookMove} />

@@ -6,9 +6,7 @@ test-results/
 playwright-report/
 *.tsbuildinfo
 
-# Exported Chessly course content is paid material. The one committed copy is
-# data/chessly-book.json (added with `npm run book:add`); stray exports elsewhere
-# in the tree stay out.
+# Exported Chessly course content is paid material and this repository is
+# public: the book lives in Google Drive, never here.
 chessly-book.json
 *.book.json
-!data/chessly-book.json

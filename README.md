@@ -5,11 +5,12 @@ Look up the next move from your Chessly opening courses **by position**.
 Set up any position by hand (or play/paste moves) and see what your
 [Chessly](https://chessly.com) courses play there, with the course's explanation
 inline. Because lookup is by position rather than move order, transpositions just
-work. A bookmarklet exports your course data from chessly.com into a local file
-that the app imports.
+work. A bookmarklet exports your course data from chessly.com into a book file.
 
-Everything runs in your browser. There is no backend, and your course data never
-leaves your machine.
+The site itself is public and holds no course content. The book lives in Google
+Drive and is served by [Plot Device](https://github.com/HaniKazmi/plot-device)'s
+sheets function to allowlisted Google accounts only: sign in with Google once a
+month per device, and the app keeps a copy in IndexedDB so it works offline.
 
 ## Features
 
@@ -37,6 +38,8 @@ leaves your machine.
 - **Repertoire filter** – choose the active courses (remembered); the board turns
   to your colour when only one colour is active; inactive courses' moves are listed
   greyed out.
+- **Google sign-in** – the book loads from Drive after signing in, and updates
+  when a new version is uploaded there.
 - **Offline / phone** – installable PWA; the book is stored in IndexedDB.
 
 ## Setup
@@ -48,11 +51,22 @@ npm install
 npm run dev        # http://localhost:5173 (builds the bookmarklet first)
 ```
 
+Without configuration the app loads books by file import only. To sign in and
+load the book from Drive, put the two public build settings in `.env.local`:
+
+```env
+VITE_GOOGLE_CLIENT_ID=….apps.googleusercontent.com   # Plot Device's OAuth client
+VITE_BOOK_URL=https://…                              # the sheets function's URL
+```
+
+`http://localhost:5173` must be an authorised JavaScript origin on the OAuth
+client and in the function's `ALLOWED_ORIGINS` (both already are for Plot Device).
+
 Other scripts:
 
 ```sh
 npm test           # unit tests (Vitest)
-npm run test:e2e   # Playwright: smoke test + bookmarklet export against mocked APIs
+npm run test:e2e   # Playwright: smoke test, sign-in flow and bookmarklet export, against stand-ins
 npm run typecheck
 npm run build      # bookmarklet + app → dist/
 npm run preview    # serve dist/ locally
@@ -77,9 +91,9 @@ Then:
    **Export**. A full export of all 50 courses (535 studies) takes about 8 minutes.
    It downloads `chessly-book.json`; if your browser holds the download back,
    press **Save chessly-book.json** on the finished screen.
-4. In the app, choose or drop that file on the import screen (**Book** in the
-   header once something is imported). Re-export and import again whenever your
-   courses change.
+4. Check it and upload it to Drive (see [Updating the book](#updating-the-book)).
+   To try an export on one device without uploading, the **Book** screen can also
+   load the file directly.
 
 The exporter only calls the read-only course endpoints (course list, course
 outline, and each study's moves and comments), at most 3 requests at a time.
@@ -94,50 +108,53 @@ API authenticates by cookie.
 If chessly.com ever blocks bookmarklets (some sites' Content Security Policy does),
 use the console snippet.
 
-## The book in this repo
-
-`data/chessly-book.json` is the book the app ships with: every device that opens
-the app gets the courses without importing anything. On each start the app
-checks the deployed `book.json` (a 304 when nothing changed) and keeps whichever
-book was exported later, its stored copy or the deployed one. A manual import
-on the **Book** screen still works and wins until a newer deploy.
-
-To refresh it after Chessly adds or changes courses:
+## Updating the book
 
 ```sh
 # run the bookmarklet on chessly.com, then:
-npm run book:add -- ~/Downloads/chessly-book.json
-git add data/chessly-book.json && git commit -m "Update course book"
+npm run book:check -- ~/Downloads/chessly-book.json
 ```
 
-`book:add` refuses an export in which any study came back empty (a failed
-download during export) unless you pass `--allow-missing`, and prints the
-course, study and position counts before and after.
+`book:check` refuses an export in which any study came back empty (a failed
+download during export) unless you pass `--allow-missing`. Then, in Google
+Drive, open the existing book file and use **Manage versions → Upload new
+version**: that keeps the file's id and its share with the function. Every
+device picks up the new version on its next start; an unchanged book costs a
+304. No commit or deploy is involved.
 
 ## Privacy
 
-The book is paid course content. It is committed only because this repository
-is private; making the repository public, or adding collaborators, shares it.
-`.gitignore` keeps every other `chessly-book.json` / `*.book.json` out, so stray
-exports in the working tree aren't committed by accident.
+The book is paid course content, and this repository and its site are public, so
+the book is never committed or built into the site. `.gitignore` keeps
+`chessly-book.json` / `*.book.json` out of the tree.
 
-A build includes the book as `book.json` whenever `data/chessly-book.json`
-exists, so **anyone who can reach a deployment can download the course
-content**. Put any deployment behind access control (below).
+It is served only by the sheets function, which checks each Google sign-in
+against its client id and email allowlist before issuing a session, and checks
+that session on every read. The Drive file is shared with the function's service
+account alone. Signing out removes the stored copy from the browser.
 
 ## Hosting
 
-The build is a static site with relative paths, so it works from any folder.
+The site deploys to GitHub Pages
+(`https://hanikazmi.github.io/chessly-explorer/`) from `.github/workflows/ci.yml`
+on every push to `main` that passes the unit and e2e tests.
 
-- **Locally**: `npm run build && npm run preview`, or serve `dist/` with any static
-  server (`npx serve dist`).
-- **Cloudflare Pages**: create a Pages project from this repo with build command
-  `npm run build` and output directory `dist`. (Or `npx wrangler pages deploy dist`.)
-  Then, before sharing the URL anywhere, protect it with **Cloudflare Access**
-  (Zero Trust → Access → Applications → add a self-hosted application for the
-  `*.pages.dev` hostname and its preview subdomains, with a policy allowing only
-  your email). Access is free for up to 50 users, and the app works unchanged
-  behind it: phones sign in once with an emailed code.
+One-time setup:
+
+1. **Repository settings → Pages → Source: GitHub Actions.**
+2. **Repository settings → Secrets and variables → Actions → Variables**: add
+   `VITE_GOOGLE_CLIENT_ID` (Plot Device's OAuth client id) and `VITE_BOOK_URL`
+   (the sheets function's URL). Both are public, so variables rather than secrets;
+   the deploy refuses to run without them.
+3. **Google Cloud → APIs & Services → Credentials → the OAuth client**: add
+   `https://hanikazmi.github.io` as an authorised JavaScript origin.
+4. **The sheets function** (in Plot Device, `functions/sheets`): enable the Drive
+   API, upload `chessly-book.json` to Drive and share it with the function's
+   service account as Viewer, then redeploy with `BOOK_FILE_ID` set to the file's
+   id. Its README has the commands.
+
+The build is a static site with relative paths, so it also runs from any other
+static host or locally (`npm run build && npm run preview`).
 
 Service workers (offline support) need HTTPS or `localhost`.
 
