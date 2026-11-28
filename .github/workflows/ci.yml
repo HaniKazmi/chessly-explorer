@@ -44,20 +44,20 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # Both are public (they end up in the bundle), so they are repository
-      # variables rather than secrets. Without them the site builds but can only
-      # import files, so refuse to deploy that by accident.
+      # Repository secrets, as in Plot Device, though both end up public in the
+      # bundle. Without them the site builds but can only import files, so
+      # refuse to deploy that by accident.
       - name: Check build settings
         env:
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
-          VITE_BOOK_URL: ${{ vars.VITE_BOOK_URL }}
+          VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}
+          VITE_BOOK_URL: ${{ secrets.VITE_BOOK_URL }}
         run: |
-          : "${VITE_GOOGLE_CLIENT_ID:?set the repository variable VITE_GOOGLE_CLIENT_ID}"
-          : "${VITE_BOOK_URL:?set the repository variable VITE_BOOK_URL}"
+          : "${VITE_GOOGLE_CLIENT_ID:?set the repository secret VITE_GOOGLE_CLIENT_ID}"
+          : "${VITE_BOOK_URL:?set the repository secret VITE_BOOK_URL}"
       - run: npm run build
         env:
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
-          VITE_BOOK_URL: ${{ vars.VITE_BOOK_URL }}
+          VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}
+          VITE_BOOK_URL: ${{ secrets.VITE_BOOK_URL }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
