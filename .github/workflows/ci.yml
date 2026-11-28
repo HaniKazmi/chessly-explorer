@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A deploy in flight finishes rather than being cancelled halfway by the next push.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      # Builds against the stand-in sign-in and book server (e2e/fakeBackend.ts),
+      # so it needs no secrets and never reaches Google.
+      - run: npm run test:e2e
+
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Both are public (they end up in the bundle), so they are repository
+      # variables rather than secrets. Without them the site builds but can only
+      # import files, so refuse to deploy that by accident.
+      - name: Check build settings
+        env:
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          VITE_BOOK_URL: ${{ vars.VITE_BOOK_URL }}
+        run: |
+          : "${VITE_GOOGLE_CLIENT_ID:?set the repository variable VITE_GOOGLE_CLIENT_ID}"
+          : "${VITE_BOOK_URL:?set the repository variable VITE_BOOK_URL}"
+      - run: npm run build
+        env:
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          VITE_BOOK_URL: ${{ vars.VITE_BOOK_URL }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v5

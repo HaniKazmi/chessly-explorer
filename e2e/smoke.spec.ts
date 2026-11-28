@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { buildFakeBook } from '../test/fixtures/chessly';
+import { fakeBackend } from './fakeBackend';
 
 async function clickSquare(page: Page, square: string) {
   const box = (await page.locator('cg-board').boundingBox())!;
@@ -10,10 +11,9 @@ async function clickSquare(page: Page, square: string) {
 }
 
 test('import a book, set up a position, see and play the course move', async ({ page }) => {
-  // Start without a deployed book, whatever data/ holds.
-  await page.route('**/book.json', route => route.fulfill({ status: 404 }));
+  await fakeBackend(page);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'No courses imported yet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in to load your courses' })).toBeVisible();
 
   await page.getByTestId('book-file').setInputFiles({
     name: 'chessly-book.json',
