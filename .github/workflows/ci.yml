@@ -27,16 +27,14 @@ jobs:
       # so it needs no secrets and never reaches Google.
       - run: npm run test:e2e
 
-  deploy:
+  # Built and uploaded here, deployed by the next job. In one job, deploy-pages
+  # looks the artifact up a fraction of a second after the upload finalises and
+  # can find nothing (actions/deploy-pages#451); a separate job also means a
+  # re-run of a failed deploy reuses this job's single artifact.
+  build:
     needs: check
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -61,5 +59,16 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
