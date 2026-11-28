@@ -135,19 +135,24 @@ account alone. Signing out removes the stored copy from the browser.
 
 ## Hosting
 
-The site deploys to GitHub Pages
-(`https://hanikazmi.github.io/chessly-explorer/`) from `.github/workflows/ci.yml`
-on every push to `main` that passes the unit and e2e tests.
+The site deploys to GitHub Pages at `https://chess.hani.fyi` from
+`.github/workflows/ci.yml` on every push to `main` that passes the unit and e2e
+tests.
 
 One-time setup:
 
-1. **Repository settings → Pages → Source: GitHub Actions.**
+1. **Repository settings → Pages**: Source **GitHub Actions**; custom domain
+   `chess.hani.fyi`, then **Enforce HTTPS** once GitHub has issued the
+   certificate. With an Actions deploy the domain lives in this setting alone (a
+   `CNAME` file would be ignored). DNS: a `CNAME` record from `chess` to
+   `hanikazmi.github.io`.
 2. **Repository settings → Secrets and variables → Actions → Variables**: add
    `VITE_GOOGLE_CLIENT_ID` (Plot Device's OAuth client id) and `VITE_BOOK_URL`
    (the sheets function's URL). Both are public, so variables rather than secrets;
    the deploy refuses to run without them.
 3. **Google Cloud → APIs & Services → Credentials → the OAuth client**: add
-   `https://hanikazmi.github.io` as an authorised JavaScript origin.
+   `https://chess.hani.fyi` as an authorised JavaScript origin. The function's
+   `ALLOWED_ORIGINS` (its `deploy.sh`) already lists it.
 4. **The sheets function** (in Plot Device, `functions/sheets`): enable the Drive
    API, upload `chessly-book.json` to Drive and share it with the function's
    service account as Viewer, then redeploy with `BOOK_FILE_ID` set to the file's
