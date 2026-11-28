@@ -146,10 +146,10 @@ One-time setup:
    certificate. With an Actions deploy the domain lives in this setting alone (a
    `CNAME` file would be ignored). DNS: a `CNAME` record from `chess` to
    `hanikazmi.github.io`.
-2. **Repository settings → Secrets and variables → Actions → Variables**: add
+2. **Repository settings → Secrets and variables → Actions → Secrets**: add
    `VITE_GOOGLE_CLIENT_ID` (Plot Device's OAuth client id) and `VITE_BOOK_URL`
-   (the sheets function's URL). Both are public, so variables rather than secrets;
-   the deploy refuses to run without them.
+   (the sheets function's URL), the same values Plot Device's own secrets hold.
+   The deploy refuses to run without them.
 3. **Google Cloud → APIs & Services → Credentials → the OAuth client**: add
    `https://chess.hani.fyi` as an authorised JavaScript origin. The function's
    `ALLOWED_ORIGINS` (its `deploy.sh`) already lists it.
