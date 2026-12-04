@@ -181,7 +181,7 @@ label.disabled { opacity: .5; }
 }
 .tabs { display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; min-width: 0; scrollbar-width: thin; }
 .tab {
-  display: flex; align-items: center; flex: 0 0 auto; max-width: 220px; border: 1px solid var(--border); border-bottom: 0;
+  display: flex; align-items: center; flex: 0 0 auto; max-width: 300px; border: 1px solid var(--border); border-bottom: 0;
   border-radius: 6px 6px 0 0; background: transparent;
 }
 .tab.active { background: var(--card); }
@@ -236,7 +236,7 @@ button.icon { border: 0; background: none; padding: 0 10px; }
   .editor-actions button { flex: 1; min-height: 44px; }
 
   .tab-strip { padding: 4px 8px 0; }
-  .tab { max-width: 150px; }
+  .tab { max-width: 180px; }
   .tab-name { padding: 8px 2px 8px 10px; }
   .tab-close { padding: 8px 10px; }
 

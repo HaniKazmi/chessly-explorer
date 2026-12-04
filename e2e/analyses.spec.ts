@@ -18,32 +18,33 @@ test('analyses open in tabs that save themselves and swap freely', async ({ page
   await expect(tabs).toHaveText(['Starting position']);
 
   // A pasted line takes over the blank first tab, looked at partway through.
-  await paste(page, '1. e4 e5 2. Nf3 Nc6 (2... Nf6) 3. Bc4');
+  await paste(page, '1. e4 e5 2. Nf3 Nc6 (2... Nf6) 3. Bc4 Bc5');
+  await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowLeft');
   await expect(page.locator('.move.current')).toHaveText('Nc6');
-  // Named after the study it follows, with the course and moves on hover.
-  await expect(tabs).toHaveText(['Giuoco Fake']);
-  await expect(tabs.first()).toHaveAttribute('title', 'Fake Italian (White) › Main Line › Giuoco Fake\n1. e4 e5 2. Nf3 Nc6 3. Bc4');
+  // Named after the course and chapter it follows, with the study and moves on hover.
+  await expect(tabs).toHaveText(['Fake Italian › Main Line']);
+  await expect(tabs.first()).toHaveAttribute('title', 'Fake Italian (White) › Main Line › Giuoco Fake\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5');
 
   // Another line opens beside it rather than over it. Out of the book, it goes by its moves.
   await paste(page, '1. d4 d5');
-  await expect(tabs).toHaveText(['Giuoco Fake', '1. d4 d5']);
+  await expect(tabs).toHaveText(['Fake Italian › Main Line', '1. d4 d5']);
   await expect(page.getByRole('tab', { selected: true })).toHaveText('1. d4 d5');
 
   // Swapping back finds the first where it was left, variation and all.
   await tabs.first().click();
   await expect(page.locator('.move.current')).toHaveText('Nc6');
-  await expect(page.locator('.move')).toHaveText(['1. e4', 'e5', '2. Nf3', 'Nc6', '2... Nf6', '3. Bc4']);
+  await expect(page.locator('.move')).toHaveText(['1. e4', 'e5', '2. Nf3', 'Nc6', '2... Nf6', '3. Bc4', 'Bc5']);
   await page.keyboard.press('End');
   await tabs.nth(1).click();
   await expect(page.locator('.move')).toHaveText([/^1\. d4/, /^d5/]);
 
   // Everything survives a reload without saving anything.
   await page.reload();
-  await expect(tabs).toHaveText(['Giuoco Fake', '1. d4 d5']);
+  await expect(tabs).toHaveText(['Fake Italian › Main Line', '1. d4 d5']);
   await expect(page.getByRole('tab', { selected: true })).toHaveText('1. d4 d5');
   await tabs.first().click();
-  await expect(page.locator('.move.current')).toHaveText('3. Bc4');
+  await expect(page.locator('.move.current')).toHaveText('Bc5');
 
   // Renaming, and PGN export keeping the variation.
   await page.getByRole('button', { name: 'Analyses' }).click();
@@ -54,7 +55,7 @@ test('analyses open in tabs that save themselves and swap freely', async ({ page
   await dialog.getByRole('button', { name: 'Download PGN' }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe('Italian_prep.pgn');
-  expect(readFileSync(await file.path(), 'utf8')).toContain('2. Nf3 Nc6 ( 2... Nf6 ) 3. Bc4');
+  expect(readFileSync(await file.path(), 'utf8')).toContain('2. Nf3 Nc6 ( 2... Nf6 ) 3. Bc4 Bc5');
   await dialog.getByRole('button', { name: 'Close' }).click();
 
   // A closed tab is kept, and reopens where it was left.
@@ -65,7 +66,7 @@ test('analyses open in tabs that save themselves and swap freely', async ({ page
   await dialog.getByRole('button', { name: /^Italian prep/ }).click();
   await expect(dialog).toHaveCount(0);
   await expect(tabs).toHaveText(['1. d4 d5', 'Italian prep']);
-  await expect(page.locator('.move.current')).toHaveText('3. Bc4');
+  await expect(page.locator('.move.current')).toHaveText('Bc5');
 
   // A new tab with nothing in it is forgotten when closed.
   await page.getByRole('button', { name: 'New analysis' }).click();

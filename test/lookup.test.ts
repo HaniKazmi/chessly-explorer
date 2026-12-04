@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Chess } from 'chessops/chess';
 import { parseSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
-import { BookIndex } from '../src/lib/bookIndex';
+import { BookIndex, lineName } from '../src/lib/bookIndex';
 import { arrowSquares, positionFromFen, positionKey, resolveBookMove } from '../src/lib/chess';
 import { bookStatus, firstDeviations, type LineStep } from '../src/lib/deviation';
 import { buildFakeBook } from './fixtures/chessly';
@@ -142,31 +142,46 @@ describe('out of book', () => {
   });
 });
 
-describe('bestStudy', () => {
+describe('bestStudies', () => {
   const keys = (sans: string[]) => line(sans).map(s => s.key);
-  const best = (sans: string[], active?: ReadonlySet<string>) => index.bestStudy(keys(sans), active)?.study.name;
+  const best = (sans: string[], active?: ReadonlySet<string>) => index.bestStudies(keys(sans), active).map(r => r.study.name);
+  const named = (sans: string[], active?: ReadonlySet<string>) => lineName(index.bestStudies(keys(sans), active));
 
-  it('names a line after the study that teaches most of it', () => {
-    // Several studies share these moves; the course's first one wins.
-    expect(best(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'])).toBe('Giuoco Fake');
-    expect(best(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6', 'Ng5'])).toBe('Fake Two Knights');
-    expect(best(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6'])).toBe('Fake Ruy');
+  it('finds the studies that teach most of a line', () => {
+    expect(best(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6', 'Ng5'])).toEqual(['Fake Two Knights']);
+    expect(best(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6'])).toEqual(['Fake Ruy']);
+    // Equally good matches all count, in course order.
+    expect(best(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'])).toEqual(['Giuoco Fake', 'Fake Two Knights']);
     // Only the active courses count.
-    expect(best(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6', 'Ng5'], only('course-a'))).toBe('Giuoco Fake');
+    expect(best(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6', 'Ng5'], only('course-a'))).toEqual(['Giuoco Fake']);
   });
 
   it('follows the moves played, not just the positions reached', () => {
     // Transposes into the main line, but this move order is its own study's.
-    expect(best(['Nf3', 'Nc6', 'e4', 'e5', 'Bc4'])).toBe('Knight First');
+    expect(best(['Nf3', 'Nc6', 'e4', 'e5', 'Bc4'])).toEqual(['Knight First']);
   });
 
-  it('names nothing after one shared move, or none', () => {
-    expect(best(['e4', 'c5', 'Nf3'])).toBeUndefined();
-    expect(best(['d4', 'd5'])).toBeUndefined();
-    expect(best([])).toBeUndefined();
+  it('finds nothing after one shared move, or none', () => {
+    expect(best(['e4', 'c5', 'Nf3'])).toEqual([]);
+    expect(best(['d4', 'd5'])).toEqual([]);
+    expect(best([])).toEqual([]);
   });
 
-  it('keeps naming a line that leaves the book', () => {
-    expect(best(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'd3', 'Nf6'])).toBe('Giuoco Fake');
+  it('keeps matching a line that leaves the book', () => {
+    expect(best(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'd3', 'Nf6'])).toEqual(['Giuoco Fake']);
+  });
+
+  it('names a line by course and chapter, when the matches agree on them', () => {
+    expect(named(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5'])).toBe('Fake Italian › Main Line');
+    expect(named(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6'])).toBe('Fake Spanish (White) › Main');
+    // Two courses teach this equally: neither names it.
+    expect(named(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'])).toBeUndefined();
+    expect(named(['e4', 'c5'])).toBeUndefined();
+  });
+
+  it('drops Chessly’s chapter numbers, and the chapter when matches differ on it', () => {
+    const ref = (chapter: string, id = chapter) => ({ ...index.study(0), chapter: { ...index.study(0).chapter, id, name: chapter } });
+    expect(lineName([ref('Chapter 12: The Max Lange')])).toBe('Fake Italian › The Max Lange');
+    expect(lineName([ref('Chapter 1: A'), ref('Chapter 2: B')])).toBe('Fake Italian');
   });
 });

@@ -39,6 +39,22 @@ export interface CourseGroup {
   candidates: Candidate[];
 }
 
+const chapterTitle = (name: string) => name.replace(/^chapter\s*\d+\s*[:.\-–—]\s*/i, '');
+
+/**
+ * A short name for the line that studies (equally good matches, see
+ * bestStudies) teach: their course and chapter. Study names alone ("Study 1:
+ * Black Plays 7...Nxe4") say little out of context, and Chessly numbers every
+ * chapter ("Chapter 1: The c3 and d4 Italian"). Matches from different
+ * chapters of a course give the course alone; from different courses, nothing.
+ */
+export function lineName(refs: StudyRef[]): string | undefined {
+  const [first] = refs;
+  if (!first || refs.some(r => r.course.id !== first.course.id)) return undefined;
+  const course = first.course.shortName || first.course.name;
+  return refs.every(r => r.chapter.id === first.chapter.id) ? `${course} › ${chapterTitle(first.chapter.name)}` : course;
+}
+
 /** `undefined` means every course is active. */
 export type ActiveCourses = ReadonlySet<string> | undefined;
 
@@ -160,28 +176,30 @@ export class BookIndex {
   }
 
   /**
-   * The study that best matches a line (the keys of its positions, in order):
-   * the one teaching the longest unbroken run of its moves, at least `min`
-   * plies, so a single shared first move like 1. e4 doesn't name a line that
-   * then goes elsewhere. Ties go to the study further down the line, then to
-   * the earlier study in course order (a course puts its main line first).
+   * The studies that best match a line (the keys of its positions, in order):
+   * those teaching the longest unbroken run of its moves, at least `min` plies,
+   * so a single shared first move like 1. e4 doesn't name a line that then goes
+   * elsewhere. Of equally long runs the one further down the line counts. Every
+   * study matching that well is returned, in course order.
    */
-  bestStudy(keys: string[], active: ActiveCourses, min = 2): StudyRef | undefined {
+  bestStudies(keys: string[], active: ActiveCourses, min = 2): StudyRef[] {
     let runs = new Map<number, number>();
-    let best: { ref: StudyRef; len: number; end: number } | undefined;
+    let best: number[] = [];
+    let bestLen = min - 1;
     for (let i = 0; i + 1 < keys.length; i++) {
       const next = new Map<number, number>();
       for (const m of Object.values(this.get(keys[i])?.moves ?? {})) {
         if (m.next !== keys[i + 1]) continue;
         for (const ref of this.refsIn(m.src, active)) next.set(ref.idx, (runs.get(ref.idx) ?? 0) + 1);
       }
-      for (const [idx, len] of next) {
-        const better = !best || len > best.len || (len === best.len && (i > best.end || idx < best.ref.idx));
-        if (len >= min && better) best = { ref: this.refs[idx], len, end: i };
+      const longest = Math.max(0, ...next.values());
+      if (longest >= bestLen && longest >= min) {
+        bestLen = longest;
+        best = [...next].filter(([, len]) => len === longest).map(([idx]) => idx);
       }
       runs = next;
     }
-    return best?.ref;
+    return best.sort((a, b) => a - b).map(i => this.refs[i]);
   }
 
   inBook(key: string, active: ActiveCourses): boolean {

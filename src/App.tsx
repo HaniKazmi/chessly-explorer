@@ -6,7 +6,7 @@ import { chessgroundDests } from 'chessops/compat';
 import { INITIAL_FEN } from 'chessops/fen';
 import type { NormalMove, Role, SquareName } from 'chessops/types';
 import { defaultName, deleteAnalysis, newAnalysis, putAnalysis, sameTree, saveTabList, type Namer, type StoredAnalysis } from './lib/analyses';
-import { BookIndex, type ActiveCourses, type StudyRef } from './lib/bookIndex';
+import { BookIndex, lineName, type ActiveCourses, type StudyRef } from './lib/bookIndex';
 import { arrowSquares, moveFromSquares, needsPromotion, positionFromFen, positionKey, resolveBookMove } from './lib/chess';
 import { bookStatus, firstDeviations, type LineStep } from './lib/deviation';
 import { editorStateFromFen, type EditorState } from './lib/editorSetup';
@@ -214,17 +214,24 @@ export function App() {
     [index, inactive],
   );
 
-  // Analyses without a name of their own go by the study they follow in the
-  // active courses, or else by their opening moves. Worked out once per tree.
+  // Analyses without a name of their own go by the course and chapter of the
+  // study they follow in the active courses, or else by their opening moves. Worked out once per tree.
   const namer = useMemo<Namer>(() => {
-    const studies = new WeakMap<GameTree, StudyRef | null>();
+    const lines = new WeakMap<GameTree, { name?: string; studies: StudyRef[] }>();
     return a => {
       const own = a.name?.trim();
       if (own) return { name: own };
-      let s = studies.get(a.tree);
-      if (s === undefined) studies.set(a.tree, (s = index?.bestStudy(mainlineKeys(a.tree), active) ?? null));
+      let line = lines.get(a.tree);
+      if (!line) {
+        const studies = index?.bestStudies(mainlineKeys(a.tree), active) ?? [];
+        lines.set(a.tree, (line = { name: lineName(studies), studies }));
+      }
       const moves = defaultName(a.tree);
-      return s ? { name: s.study.name, detail: `${s.course.name} › ${s.chapter.name} › ${s.study.name}\n${moves}` } : { name: moves };
+      if (!line.name) return { name: moves };
+      const s = line.studies;
+      const shown = s.slice(0, 3).map(r => `${r.course.name} › ${r.chapter.name} › ${r.study.name.trim()}`);
+      if (s.length > 3) shown.push(`and ${s.length - 3} more studies`);
+      return { name: line.name, detail: [...shown, moves].join('\n') };
     };
   }, [index, active]);
 
