@@ -39,11 +39,18 @@ month per device, and the app keeps a copy in IndexedDB so it works offline.
   to your colour when only one colour is active; inactive courses' moves are listed
   greyed out.
 - **Analysis tabs** – each analysis opens in a tab of its own, named after the
-  course and chapter it follows in the active courses until you name it (pasting a line,
+  course and chapter it follows in the active courses (preferring the courses for
+  the side the board faces) until you name it (pasting a line,
   setting up a position or pressing + starts a new one), and every tab saves
   itself on the device as it changes: every variation, and where you were in
   it. Switch between tabs freely; closing one keeps it under “Analyses”, where
   it can be renamed, reopened, deleted, or copied or downloaded as PGN.
+- **Engine** – switch on Stockfish (remembered) to see its three best lines,
+  scored, where the active courses have no move, or anywhere with “Analyse
+  anyway”. Click a move in a line to play the line up to it. It runs on the
+  device (the lite WebAssembly build in `public/engine/`, downloaded only once
+  switched on, then kept for offline use), to depth 18, and pauses while the app
+  is in the background.
 - **Phone layout** – one-row header with a menu, the course moves directly under
   the board, and the step buttons pinned to the bottom of the screen.
 - **Google sign-in** – the book loads from Drive after signing in, and updates
@@ -193,5 +200,6 @@ Service workers (offline support) need HTTPS or `localhost`.
 ## License
 
 This project uses [chessground](https://github.com/lichess-org/chessground) and
-[chessops](https://github.com/niklasf/chessops), both **GPL-3.0**; the app bundle is
-therefore GPL-3.0-or-later.
+[chessops](https://github.com/niklasf/chessops), both **GPL-3.0**, and ships
+[Stockfish.js](https://github.com/nmrugg/stockfish.js) (**GPL-3.0**, see
+`public/engine/README.md`); the app is therefore GPL-3.0-or-later.

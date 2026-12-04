@@ -26,6 +26,10 @@ export default defineConfig({
         // The book is not part of the site: it comes from the sheets function
         // and the app keeps its own copy in IndexedDB for offline use.
         globPatterns: ['**/*.{js,css,html,svg,txt}'],
+        // Stockfish (2 MB) is fetched only by those who turn it on, then kept
+        // for offline use. Its file names carry its version.
+        globIgnores: ['engine/**'],
+        runtimeCaching: [{ urlPattern: /\/engine\/stockfish-[^/]+\.(js|wasm)$/, handler: 'CacheFirst', options: { cacheName: 'engine' } }],
       },
     }),
   ],

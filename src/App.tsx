@@ -9,6 +9,7 @@ import { defaultName, deleteAnalysis, newAnalysis, putAnalysis, sameTree, saveTa
 import { BookIndex, lineName, type ActiveCourses, type StudyRef } from './lib/bookIndex';
 import { arrowSquares, moveFromSquares, needsPromotion, positionFromFen, positionKey, resolveBookMove } from './lib/chess';
 import { bookStatus, firstDeviations, type LineStep } from './lib/deviation';
+import { engineMove } from './lib/engine';
 import { editorStateFromFen, type EditorState } from './lib/editorSetup';
 import { prepareSignIn, requestAccessToken } from './lib/googleSignIn';
 import {
@@ -33,6 +34,7 @@ import { AnalysesDialog } from './components/AnalysesDialog';
 import { Chessboard } from './components/Chessboard';
 import { Candidates, GameCheck, OutOfBook, Transpositions, WhyThatMove } from './components/CoursePanel';
 import { CourseFilter } from './components/CourseFilter';
+import { EnginePanel, useEngine } from './components/EnginePanel';
 import { Editor } from './components/Editor';
 import { ImportScreen } from './components/ImportScreen';
 import { MoveTree } from './components/MoveTree';
@@ -85,6 +87,9 @@ export function App() {
   const [analysesOpen, setAnalysesOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [showMarks, setShowMarks] = useState<boolean>(() => loadPref('showMarks', true));
+  const [engineOn, setEngineOn] = useState<boolean>(() => loadPref('engine', false));
+  /** A position the courses cover that the user asked the engine about anyway. */
+  const [engineAnyway, setEngineAnyway] = useState<string | null>(null);
   const [paste, setPaste] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [promotion, setPromotion] = useState<{ orig: SquareName; dest: SquareName } | null>(null);
@@ -278,6 +283,25 @@ export function App() {
   const posRef = useRef(pos);
   posRef.current = pos;
 
+  // Stockfish, when switched on, where the active courses have no move (or
+  // when asked anyway), and not while the position editor is open.
+  const over = pos.isCheckmate() ? 'Checkmate.' : pos.isStalemate() ? 'Stalemate.' : pos.isInsufficientMaterial() ? 'Draw: neither side can mate.' : undefined;
+  const covered = groups.length > 0 && engineAnyway !== key;
+  const engine = useEngine(engineOn && !over && !covered && mode === 'play' ? node.fen : null, pos.turn);
+
+  /** Plays engine moves (UCI) from the current position, as far as they stay legal. */
+  const playLine = (ucis: string[]) =>
+    update(a => {
+      let { tree, current } = a;
+      for (const uci of ucis) {
+        const p = positionFromFen(tree.nodes[current].fen)!;
+        const m = engineMove(p, uci);
+        if (!m) break;
+        ({ tree, id: current } = addMove(tree, current, p, m));
+      }
+      return { ...a, tree, current };
+    });
+
   const playBookMove = (san: string, next: string) => {
     const m = resolveBookMove(pos, san, next);
     if (m) playMove(m);
@@ -298,8 +322,14 @@ export function App() {
       }
     if (showMarks)
       for (const c of comments) out.push(...marksToShapes(c.arrows, true), ...marksToShapes(c.highlights, false));
+    const best = engine.lines[0]?.pv[0];
+    const m = best && engineMove(pos, best);
+    if (m) {
+      const [orig, dest] = arrowSquares(pos, m);
+      out.push({ orig, dest, brush: 'engine' });
+    }
     return out;
-  }, [groups, comments, pos, showMarks]);
+  }, [groups, comments, pos, showMarks, engine.lines]);
 
   const config = useMemo<Config>(
     () => ({
@@ -589,6 +619,18 @@ export function App() {
           {active && active.size === 0 && <div className="banner neutral">No courses are active. Choose some under “Courses”.</div>}
           <OutOfBook status={status} onJump={i => go(path[i]?.id)} />
           <Candidates groups={groups} inactive={inactiveGroups} onPlay={playBookMove} />
+          <EnginePanel
+            on={engineOn}
+            onToggle={v => {
+              setEngineOn(v);
+              savePref('engine', v);
+            }}
+            over={over}
+            covered={covered}
+            onAnalyseAnyway={() => setEngineAnyway(key)}
+            state={engine}
+            onPlay={playLine}
+          />
           <WhyThatMove
             lastMove={node.san}
             comments={comments}

@@ -14,6 +14,7 @@ export const BRUSHES: DrawBrushes = {
   theirs: { key: 'cxt', color: '#1d4ed8', opacity: 0.7, lineWidth: 11 },
   opportunity: { key: 'cxo', color: '#e68f00', opacity: 0.9, lineWidth: 7 },
   threat: { key: 'cxr', color: '#c62828', opacity: 0.9, lineWidth: 7 },
+  engine: { key: 'cxe', color: '#5b4b8a', opacity: 0.75, lineWidth: 10 },
 };
 
 interface Props {
