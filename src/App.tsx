@@ -5,8 +5,8 @@ import type { Key } from 'chessground/types';
 import { chessgroundDests } from 'chessops/compat';
 import { INITIAL_FEN } from 'chessops/fen';
 import type { NormalMove, Role, SquareName } from 'chessops/types';
-import { deleteAnalysis, newAnalysis, putAnalysis, sameTree, saveTabList, type StoredAnalysis } from './lib/analyses';
-import { BookIndex, type ActiveCourses } from './lib/bookIndex';
+import { defaultName, deleteAnalysis, newAnalysis, putAnalysis, sameTree, saveTabList, type Namer, type StoredAnalysis } from './lib/analyses';
+import { BookIndex, type ActiveCourses, type StudyRef } from './lib/bookIndex';
 import { arrowSquares, moveFromSquares, needsPromotion, positionFromFen, positionKey, resolveBookMove } from './lib/chess';
 import { bookStatus, firstDeviations, type LineStep } from './lib/deviation';
 import { editorStateFromFen, type EditorState } from './lib/editorSetup';
@@ -47,6 +47,9 @@ const toSteps = (nodes: MoveNode[]): LineStep[] =>
     const pos = positionFromFen(n.fen)!;
     return { key: positionKey(pos), turn: pos.turn, fullmoves: pos.fullmoves, san: nodes[i + 1]?.san ?? undefined };
   });
+
+/** Position keys along a tree's main line, from its start. */
+const mainlineKeys = (tree: GameTree) => mainlineFrom(tree, tree.root).map(n => positionKey(positionFromFen(n.fen)!));
 
 function marksToShapes(marks: { opportunities: string[]; threats: string[] } | undefined, arrows: boolean): DrawShape[] {
   if (!marks) return [];
@@ -210,6 +213,20 @@ export function App() {
     () => (index ? new Set(index.courses.filter(c => !inactive.includes(c.id)).map(c => c.id)) : undefined),
     [index, inactive],
   );
+
+  // Analyses without a name of their own go by the study they follow in the
+  // active courses, or else by their opening moves. Worked out once per tree.
+  const namer = useMemo<Namer>(() => {
+    const studies = new WeakMap<GameTree, StudyRef | null>();
+    return a => {
+      const own = a.name?.trim();
+      if (own) return { name: own };
+      let s = studies.get(a.tree);
+      if (s === undefined) studies.set(a.tree, (s = index?.bestStudy(mainlineKeys(a.tree), active) ?? null));
+      const moves = defaultName(a.tree);
+      return s ? { name: s.study.name, detail: `${s.course.name} › ${s.chapter.name} › ${s.study.name}\n${moves}` } : { name: moves };
+    };
+  }, [index, active]);
 
   const activeColors = useMemo(() => [...new Set(index?.courses.filter(c => active?.has(c.id)).map(c => c.color))].sort().join(','), [index, active]);
   const tabsReady = !!tabs;
@@ -478,7 +495,7 @@ export function App() {
   return (
     <div className="app">
       {header}
-      <TabStrip tabs={tabs} onSelect={selectTab} onClose={closeTabById} onNew={() => openTree(newTree(INITIAL_FEN))} />
+      <TabStrip tabs={tabs} namer={namer} onSelect={selectTab} onClose={closeTabById} onNew={() => openTree(newTree(INITIAL_FEN))} />
       <div className="layout explore-layout">
         <section className="board-col">
           <div className="board-wrap">
@@ -595,6 +612,7 @@ export function App() {
         <AnalysesDialog
           analysis={tab}
           open={tabs.byId}
+          namer={namer}
           onRename={name => update(a => ({ ...a, name: name.trim() ? name : undefined }))}
           onOpen={a => {
             open(a);

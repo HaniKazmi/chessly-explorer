@@ -72,6 +72,13 @@ export const isBlank = (a: StoredAnalysis) => moveCount(a.tree) === 0 && !a.name
 
 export const displayName = (a: StoredAnalysis) => a.name?.trim() || defaultName(a.tree);
 
+/**
+ * What an analysis is called where it is listed, and a longer description for
+ * a tooltip. The app names analyses without a name of their own after the
+ * study they follow (see App), or else after their opening moves.
+ */
+export type Namer = (a: StoredAnalysis) => { name: string; detail?: string };
+
 /** Every kept analysis, most recently changed first. Blank ones aren't listed. */
 export async function listAnalyses(): Promise<StoredAnalysis[]> {
   const all = (await values(store())).map(fromStored).filter((a): a is StoredAnalysis => !!a && !isBlank(a));

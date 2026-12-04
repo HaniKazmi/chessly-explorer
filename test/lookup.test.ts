@@ -141,3 +141,32 @@ describe('out of book', () => {
     expect(onlyA.white).toBeUndefined();
   });
 });
+
+describe('bestStudy', () => {
+  const keys = (sans: string[]) => line(sans).map(s => s.key);
+  const best = (sans: string[], active?: ReadonlySet<string>) => index.bestStudy(keys(sans), active)?.study.name;
+
+  it('names a line after the study that teaches most of it', () => {
+    // Several studies share these moves; the course's first one wins.
+    expect(best(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'])).toBe('Giuoco Fake');
+    expect(best(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6', 'Ng5'])).toBe('Fake Two Knights');
+    expect(best(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6'])).toBe('Fake Ruy');
+    // Only the active courses count.
+    expect(best(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6', 'Ng5'], only('course-a'))).toBe('Giuoco Fake');
+  });
+
+  it('follows the moves played, not just the positions reached', () => {
+    // Transposes into the main line, but this move order is its own study's.
+    expect(best(['Nf3', 'Nc6', 'e4', 'e5', 'Bc4'])).toBe('Knight First');
+  });
+
+  it('names nothing after one shared move, or none', () => {
+    expect(best(['e4', 'c5', 'Nf3'])).toBeUndefined();
+    expect(best(['d4', 'd5'])).toBeUndefined();
+    expect(best([])).toBeUndefined();
+  });
+
+  it('keeps naming a line that leaves the book', () => {
+    expect(best(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'd3', 'Nf6'])).toBe('Giuoco Fake');
+  });
+});

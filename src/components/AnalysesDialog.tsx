@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { defaultName, deleteAnalysis, displayName, listAnalyses, moveCount, pgnFileName, treeToPgn, type StoredAnalysis } from '../lib/analyses';
+import { deleteAnalysis, listAnalyses, moveCount, pgnFileName, treeToPgn, type Namer, type StoredAnalysis } from '../lib/analyses';
 
 interface Props {
   /** The analysis in the tab in front. */
   analysis: StoredAnalysis;
   /** Analyses open in tabs, as they are now (storage can be a change behind). */
   open: Record<string, StoredAnalysis>;
+  namer: Namer;
   onRename: (name: string) => void;
   onOpen: (a: StoredAnalysis) => void;
   onDeleted: (id: string) => void;
@@ -23,7 +24,7 @@ function download(text: string, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export function AnalysesDialog({ analysis, open, onRename, onOpen, onDeleted, onClose }: Props) {
+export function AnalysesDialog({ analysis, open, namer, onRename, onOpen, onDeleted, onClose }: Props) {
   const [list, setList] = useState<StoredAnalysis[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -43,7 +44,8 @@ export function AnalysesDialog({ analysis, open, onRename, onOpen, onDeleted, on
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const name = displayName(analysis);
+  const name = namer(analysis).name;
+  const displayName = (a: StoredAnalysis) => namer(a).name;
   const pgn = () => treeToPgn(analysis.tree, name);
   const empty = moveCount(analysis.tree) === 0;
 
@@ -61,7 +63,7 @@ export function AnalysesDialog({ analysis, open, onRename, onOpen, onDeleted, on
           <h3>This tab</h3>
           <label className="field">
             <span className="sr-only">Name</span>
-            <input value={analysis.name ?? ''} onChange={e => onRename(e.target.value)} placeholder={defaultName(analysis.tree)} aria-label="Name" />
+            <input value={analysis.name ?? ''} onChange={e => onRename(e.target.value)} placeholder={namer({ ...analysis, name: undefined }).name} aria-label="Name" />
           </label>
           <div className="row small">
             <button
@@ -100,7 +102,9 @@ export function AnalysesDialog({ analysis, open, onRename, onOpen, onDeleted, on
               {list.map(stored => ({ ...(open[stored.id] ?? stored), updatedAt: stored.updatedAt })).map(a => (
                 <li key={a.id} className={open[a.id] ? 'current' : ''}>
                   <button type="button" className="saved-open" onClick={() => onOpen(a)}>
-                    <span className="saved-name">{displayName(a)}</span>
+                    <span className="saved-name" title={namer(a).detail}>
+                      {displayName(a)}
+                    </span>
                     <span className="muted small">
                       {moveCount(a.tree)} move{moveCount(a.tree) === 1 ? '' : 's'} · {formatDate(a.updatedAt)}
                     </span>

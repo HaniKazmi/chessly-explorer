@@ -159,6 +159,31 @@ export class BookIndex {
     return this.incoming;
   }
 
+  /**
+   * The study that best matches a line (the keys of its positions, in order):
+   * the one teaching the longest unbroken run of its moves, at least `min`
+   * plies, so a single shared first move like 1. e4 doesn't name a line that
+   * then goes elsewhere. Ties go to the study further down the line, then to
+   * the earlier study in course order (a course puts its main line first).
+   */
+  bestStudy(keys: string[], active: ActiveCourses, min = 2): StudyRef | undefined {
+    let runs = new Map<number, number>();
+    let best: { ref: StudyRef; len: number; end: number } | undefined;
+    for (let i = 0; i + 1 < keys.length; i++) {
+      const next = new Map<number, number>();
+      for (const m of Object.values(this.get(keys[i])?.moves ?? {})) {
+        if (m.next !== keys[i + 1]) continue;
+        for (const ref of this.refsIn(m.src, active)) next.set(ref.idx, (runs.get(ref.idx) ?? 0) + 1);
+      }
+      for (const [idx, len] of next) {
+        const better = !best || len > best.len || (len === best.len && (i > best.end || idx < best.ref.idx));
+        if (len >= min && better) best = { ref: this.refs[idx], len, end: i };
+      }
+      runs = next;
+    }
+    return best?.ref;
+  }
+
   inBook(key: string, active: ActiveCourses): boolean {
     return this.studiesAt(key, active).length > 0;
   }

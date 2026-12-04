@@ -38,7 +38,8 @@ month per device, and the app keeps a copy in IndexedDB so it works offline.
 - **Repertoire filter** – choose the active courses (remembered); the board turns
   to your colour when only one colour is active; inactive courses' moves are listed
   greyed out.
-- **Analysis tabs** – each analysis opens in a tab of its own (pasting a line,
+- **Analysis tabs** – each analysis opens in a tab of its own, named after the
+  study it follows in the active courses until you name it (pasting a line,
   setting up a position or pressing + starts a new one), and every tab saves
   itself on the device as it changes: every variation, and where you were in
   it. Switch between tabs freely; closing one keeps it under “Analyses”, where

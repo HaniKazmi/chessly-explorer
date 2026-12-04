@@ -1,15 +1,16 @@
 import { useEffect, useRef } from 'react';
-import { displayName } from '../lib/analyses';
+import type { Namer } from '../lib/analyses';
 import type { Tabs } from '../lib/tabs';
 
 interface Props {
   tabs: Tabs;
+  namer: Namer;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   onNew: () => void;
 }
 
-export function TabStrip({ tabs, onSelect, onClose, onNew }: Props) {
+export function TabStrip({ tabs, namer, onSelect, onClose, onNew }: Props) {
   const strip = useRef<HTMLDivElement>(null);
 
   // Keep the tab in front in view when the strip scrolls sideways (phones, or many tabs).
@@ -22,7 +23,7 @@ export function TabStrip({ tabs, onSelect, onClose, onNew }: Props) {
       <div ref={strip} className="tabs" role="tablist" aria-label="Open analyses">
         {tabs.order.map(id => {
           const a = tabs.byId[id];
-          const name = displayName(a);
+          const { name, detail } = namer(a);
           const active = id === tabs.active;
           return (
             <div key={id} className={`tab ${active ? 'active' : ''}`}>
@@ -31,7 +32,7 @@ export function TabStrip({ tabs, onSelect, onClose, onNew }: Props) {
                 role="tab"
                 className="tab-name"
                 aria-selected={active}
-                title={name}
+                title={detail ?? name}
                 onClick={() => onSelect(id)}
                 // Middle-click closes, as in a browser.
                 onAuxClick={e => e.button === 1 && onClose(id)}

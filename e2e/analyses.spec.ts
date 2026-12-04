@@ -21,11 +21,13 @@ test('analyses open in tabs that save themselves and swap freely', async ({ page
   await paste(page, '1. e4 e5 2. Nf3 Nc6 (2... Nf6) 3. Bc4');
   await page.keyboard.press('ArrowLeft');
   await expect(page.locator('.move.current')).toHaveText('Nc6');
-  await expect(tabs).toHaveText(['1. e4 e5 2. Nf3 Nc6 3. Bc4']);
+  // Named after the study it follows, with the course and moves on hover.
+  await expect(tabs).toHaveText(['Giuoco Fake']);
+  await expect(tabs.first()).toHaveAttribute('title', 'Fake Italian (White) › Main Line › Giuoco Fake\n1. e4 e5 2. Nf3 Nc6 3. Bc4');
 
-  // Another line opens beside it rather than over it.
+  // Another line opens beside it rather than over it. Out of the book, it goes by its moves.
   await paste(page, '1. d4 d5');
-  await expect(tabs).toHaveText(['1. e4 e5 2. Nf3 Nc6 3. Bc4', '1. d4 d5']);
+  await expect(tabs).toHaveText(['Giuoco Fake', '1. d4 d5']);
   await expect(page.getByRole('tab', { selected: true })).toHaveText('1. d4 d5');
 
   // Swapping back finds the first where it was left, variation and all.
@@ -38,7 +40,7 @@ test('analyses open in tabs that save themselves and swap freely', async ({ page
 
   // Everything survives a reload without saving anything.
   await page.reload();
-  await expect(tabs).toHaveText(['1. e4 e5 2. Nf3 Nc6 3. Bc4', '1. d4 d5']);
+  await expect(tabs).toHaveText(['Giuoco Fake', '1. d4 d5']);
   await expect(page.getByRole('tab', { selected: true })).toHaveText('1. d4 d5');
   await tabs.first().click();
   await expect(page.locator('.move.current')).toHaveText('3. Bc4');
