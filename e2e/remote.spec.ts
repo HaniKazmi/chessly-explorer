@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { buildFakeBook } from '../test/fixtures/chessly';
 import { fakeBackend } from './fakeBackend';
 
@@ -8,6 +8,15 @@ const renamed = (suffix: string) => ({
   courses: buildFakeBook().courses.map(c => ({ ...c, name: `${c.name}${suffix}` })),
 });
 
+/**
+ * The ETag the app has remembered for its stored copy (see saveEtag in
+ * src/lib/remoteBook.ts). The app shows a book from Drive before it has
+ * finished writing it to IndexedDB, and remembers the ETag only once that write
+ * is done, so a reload must wait for this or it may start with no stored copy.
+ */
+const storedEtag = (page: Page) =>
+  page.evaluate(() => JSON.parse(localStorage.getItem('chessly-explorer:bookEtag') ?? 'null') as string | null);
+
 test('signs in with Google, loads the book, revalidates it, and picks up a new upload', async ({ page }) => {
   const backend = await fakeBackend(page, { book: { body: buildFakeBook(), etag: '"m1"' } });
 
@@ -15,6 +24,7 @@ test('signs in with Google, loads the book, revalidates it, and picks up a new u
   await page.getByRole('button', { name: 'Sign in with Google' }).click();
   await expect(page.locator('.candidates')).toContainText('Fake Italian (White)');
   expect(await backend.bookRequests[0].headerValue('if-none-match')).toBeNull();
+  await expect.poll(() => storedEtag(page)).toBe('"m1"');
 
   // Next start: the stored copy is current, so the server answers 304.
   await page.reload();
@@ -27,6 +37,7 @@ test('signs in with Google, loads the book, revalidates it, and picks up a new u
   backend.book = { body: renamed(' v2'), etag: '"m2"' };
   await page.reload();
   await expect(page.locator('.candidates')).toContainText('Fake Italian (White) v2');
+  await expect.poll(() => storedEtag(page)).toBe('"m2"');
 
   // Session over: the book stays, and the app asks to sign in again.
   backend.book = null;
