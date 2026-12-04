@@ -1,23 +1,28 @@
-import { createStore, del, get, set, values } from 'idb-keyval';
+import { createStore, del, getMany, set, values } from 'idb-keyval';
 import { INITIAL_FEN } from 'chessops/fen';
 import { ChildNode, makePgn, Node, type PgnNodeData } from 'chessops/pgn';
 import type { Color } from '../shared/book';
 import { positionFromFen } from './chess';
 import { loadPref, savePref } from './storage';
-import { mainlineFrom, moveLabel, type GameTree } from './tree';
+import { mainlineFrom, moveLabel, newTree, type GameTree } from './tree';
 
 export interface Analysis {
   tree: GameTree;
-  /** The node being looked at, so a loaded analysis opens where it was left. */
+  /** The node being looked at, so an analysis reopens where it was left. */
   current: string;
   orientation: Color;
 }
 
-export interface SavedAnalysis extends Analysis {
+/**
+ * An analysis as kept on the device. Every one is saved as it changes; the
+ * open ones are the tabs, and the rest can be reopened from the list.
+ */
+export interface StoredAnalysis extends Analysis {
   id: string;
-  name: string;
-  /** ISO timestamp. */
-  savedAt: string;
+  /** A name the user gave it; without one it goes by its opening moves. */
+  name?: string;
+  /** ISO timestamp of the last change to its moves or name. */
+  updatedAt: string;
 }
 
 // One record per analysis in a store of its own, so saving one doesn't rewrite
@@ -39,42 +44,92 @@ export function isAnalysis(a: unknown): a is Analysis {
   );
 }
 
-export async function listAnalyses(): Promise<SavedAnalysis[]> {
-  const all = (await values<SavedAnalysis>(store())).filter(a => isAnalysis(a) && typeof a.id === 'string');
-  return all.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+/**
+ * A stored record in the current shape, or undefined if it doesn't hold
+ * together. Analyses saved before tabs carry `savedAt` rather than `updatedAt`.
+ */
+export function fromStored(a: unknown): StoredAnalysis | undefined {
+  if (!isAnalysis(a)) return undefined;
+  const x = a as Partial<StoredAnalysis> & { savedAt?: string };
+  if (typeof x.id !== 'string') return undefined;
+  return {
+    id: x.id,
+    name: typeof x.name === 'string' && x.name.trim() ? x.name : undefined,
+    tree: x.tree!,
+    current: x.current!,
+    orientation: x.orientation === 'black' ? 'black' : 'white',
+    updatedAt: x.updatedAt ?? x.savedAt ?? new Date(0).toISOString(),
+  };
 }
 
-export const getAnalysis = async (id: string) => {
-  const a = await get<SavedAnalysis>(id, store());
-  return isAnalysis(a) ? a : undefined;
-};
-
-export async function saveAnalysis(a: Omit<SavedAnalysis, 'id' | 'savedAt'> & { id?: string }): Promise<SavedAnalysis> {
-  const saved: SavedAnalysis = { ...a, id: a.id ?? crypto.randomUUID(), savedAt: new Date().toISOString() };
-  await set(saved.id, saved, store());
-  return saved;
+export function newAnalysis(fen = INITIAL_FEN, orientation: Color = 'white'): StoredAnalysis {
+  const tree = newTree(fen);
+  return { id: crypto.randomUUID(), tree, current: tree.root, orientation, updatedAt: new Date().toISOString() };
 }
+
+/** Nothing worth keeping: no moves and no name. Closing one forgets it. */
+export const isBlank = (a: StoredAnalysis) => moveCount(a.tree) === 0 && !a.name;
+
+export const displayName = (a: StoredAnalysis) => a.name?.trim() || defaultName(a.tree);
+
+/** Every kept analysis, most recently changed first. Blank ones aren't listed. */
+export async function listAnalyses(): Promise<StoredAnalysis[]> {
+  const all = (await values(store())).map(fromStored).filter((a): a is StoredAnalysis => !!a && !isBlank(a));
+  return all.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export async function getAnalyses(ids: string[]): Promise<(StoredAnalysis | undefined)[]> {
+  return ids.length ? (await getMany(ids, store())).map(fromStored) : [];
+}
+
+export const putAnalysis = (a: StoredAnalysis) => set(a.id, a, store());
 
 export const deleteAnalysis = (id: string) => del(id, store());
 
-/**
- * The analysis on the board, kept across reloads. A phone discards a
- * background tab freely, and without this the next visit would start from an
- * empty board. `savedId` links it to the saved analysis it came from, so
- * unsaved changes can be told apart.
- */
-export interface Working extends Analysis {
-  savedId?: string;
+/** The open tabs, in order, and the one in front. Small, so kept in localStorage. */
+export interface TabList {
+  order: string[];
+  active: string;
 }
 
+const TABS_KEY = 'tabs';
+
+export function loadTabList(): TabList | undefined {
+  const t = loadPref<TabList | null>(TABS_KEY, null);
+  return t && Array.isArray(t.order) && t.order.every(id => typeof id === 'string') && typeof t.active === 'string' ? t : undefined;
+}
+
+export const saveTabList = (t: TabList) => savePref(TABS_KEY, t);
+
+/**
+ * Before tabs there was one analysis on the board, kept in localStorage, and
+ * `savedId` linked it to the saved analysis it came from.
+ */
 const WORKING_KEY = 'workingAnalysis';
 
-export function loadWorking(): Working | undefined {
-  const w = loadPref<Working | null>(WORKING_KEY, null);
-  return w && isAnalysis(w) ? w : undefined;
+/**
+ * Turns the old single board into the first tab: the saved analysis it came
+ * from when unchanged, otherwise an analysis of its own, so neither the saved
+ * version nor the changes since are lost.
+ */
+export async function migrateWorking(): Promise<StoredAnalysis | undefined> {
+  const w = loadPref<(Analysis & { savedId?: string }) | null>(WORKING_KEY, null);
+  if (!w || !isAnalysis(w)) return undefined;
+  const [saved] = w.savedId ? await getAnalyses([w.savedId]) : [];
+  let a: StoredAnalysis;
+  if (saved && sameTree(saved.tree, w.tree)) a = { ...saved, current: w.current, orientation: w.orientation };
+  else {
+    a = { ...newAnalysis(), tree: w.tree, current: w.current, orientation: w.orientation === 'black' ? 'black' : 'white' };
+    if (saved) a.name = `${displayName(saved)} (edited)`;
+  }
+  await putAnalysis(a);
+  try {
+    localStorage.removeItem(`chessly-explorer:${WORKING_KEY}`);
+  } catch {
+    // Left behind, it is only read when there is no tab list.
+  }
+  return a;
 }
-
-export const saveWorking = (w: Working) => savePref(WORKING_KEY, w);
 
 /** Same moves from the same start; where the user is looking doesn't count as a change. */
 export const sameTree = (a: GameTree, b: GameTree) => JSON.stringify(a) === JSON.stringify(b);

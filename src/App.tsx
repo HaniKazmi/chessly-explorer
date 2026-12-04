@@ -5,7 +5,7 @@ import type { Key } from 'chessground/types';
 import { chessgroundDests } from 'chessops/compat';
 import { INITIAL_FEN } from 'chessops/fen';
 import type { NormalMove, Role, SquareName } from 'chessops/types';
-import { defaultName, getAnalysis, loadWorking, sameTree, saveAnalysis, saveWorking, type SavedAnalysis } from './lib/analyses';
+import { deleteAnalysis, newAnalysis, putAnalysis, sameTree, saveTabList, type StoredAnalysis } from './lib/analyses';
 import { BookIndex, type ActiveCourses } from './lib/bookIndex';
 import { arrowSquares, moveFromSquares, needsPromotion, positionFromFen, positionKey, resolveBookMove } from './lib/chess';
 import { bookStatus, firstDeviations, type LineStep } from './lib/deviation';
@@ -26,6 +26,7 @@ import {
   type Session,
 } from './lib/remoteBook';
 import { clearBook, loadBook, loadPref, saveBook, savePref } from './lib/storage';
+import { activeTab, closeTab, openTab, restoreTabs, updateActive, type Tabs } from './lib/tabs';
 import { addMove, deleteNode, lineThrough, mainlineFrom, moveLabel, newTree, pathTo, promote, type GameTree, type MoveNode } from './lib/tree';
 import { validateBook, type Book, type Color } from './shared/book';
 import { AnalysesDialog } from './components/AnalysesDialog';
@@ -36,6 +37,7 @@ import { Editor } from './components/Editor';
 import { ImportScreen } from './components/ImportScreen';
 import { MoveTree } from './components/MoveTree';
 import { PasteDialog } from './components/PasteDialog';
+import { TabStrip } from './components/TabStrip';
 
 const SQUARE = /^[a-h][1-8]$/;
 const PROMOTION_ROLES: Role[] = ['queen', 'rook', 'bishop', 'knight'];
@@ -69,14 +71,14 @@ export function App() {
   const [showImport, setShowImport] = useState(false);
   const [inactive, setInactive] = useState<string[]>(() => loadPref('inactiveCourses', []));
   const [mode, setMode] = useState<'play' | 'edit'>('play');
-  // The analysis on the board survives reloads (see loadWorking).
-  const [working] = useState(loadWorking);
-  const [tree, setTree] = useState<GameTree>(() => working?.tree ?? newTree(INITIAL_FEN));
-  const [current, setCurrent] = useState(() => working?.current ?? tree.root);
+  // Each open analysis is a tab, saved as it changes (see lib/tabs). Null until
+  // the last visit's tabs are read back.
+  const [tabs, setTabs] = useState<Tabs | null>(null);
+  // Stands in for the board until then, so the hooks below always have one.
+  const [placeholder] = useState(() => newAnalysis());
+  const tab = tabs ? activeTab(tabs) : placeholder;
+  const { tree, current, orientation } = tab;
   const [editor, setEditor] = useState<EditorState>(() => editorStateFromFen(INITIAL_FEN));
-  const [orientation, setOrientation] = useState<Color>(() => working?.orientation ?? 'white');
-  /** The saved analysis the board came from, as last saved: tells unsaved changes apart. */
-  const [saved, setSaved] = useState<SavedAnalysis | undefined>();
   const [analysesOpen, setAnalysesOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [showMarks, setShowMarks] = useState<boolean>(() => loadPref('showMarks', true));
@@ -87,14 +89,40 @@ export function App() {
   const [boardNonce, setBoardNonce] = useState(0);
 
   useEffect(() => {
-    if (working?.savedId) getAnalysis(working.savedId).then(setSaved, () => undefined);
-  }, [working]);
+    restoreTabs().then(setTabs);
+  }, []);
 
+  // Every change is saved as it happens: a phone discards a background tab
+  // freely, and there is no Save to forget. Only tabs that changed are
+  // written, and only a change to the moves or the name counts as an update.
+  const persisted = useRef<Record<string, StoredAnalysis>>({});
   useEffect(() => {
-    saveWorking({ tree, current, orientation, savedId: saved?.id });
-  }, [tree, current, orientation, saved?.id]);
+    if (!tabs) return;
+    saveTabList({ order: tabs.order, active: tabs.active });
+    const was = persisted.current;
+    const now: Record<string, StoredAnalysis> = {};
+    for (const a of Object.values(tabs.byId)) {
+      const prev = was[a.id];
+      if (prev && prev.tree === a.tree && prev.current === a.current && prev.orientation === a.orientation && prev.name === a.name) {
+        now[a.id] = prev;
+        continue;
+      }
+      const changed = prev && (prev.name !== a.name || (prev.tree !== a.tree && !sameTree(prev.tree, a.tree)));
+      const rec = prev ? { ...a, updatedAt: changed ? new Date().toISOString() : prev.updatedAt } : a;
+      now[a.id] = rec;
+      putAnalysis(rec).catch(() => undefined);
+    }
+    persisted.current = now;
+  }, [tabs]);
 
-  const dirty = !!saved && !sameTree(tree, saved.tree);
+  /** Changes the analysis in front. */
+  const update = useCallback((fn: (a: StoredAnalysis) => StoredAnalysis) => setTabs(t => t && updateActive(t, fn)), []);
+  const setTree = (tree: GameTree) => update(a => ({ ...a, tree }));
+  const setCurrent = useCallback((current: string) => update(a => ({ ...a, current })), [update]);
+  const setOrientation = useCallback(
+    (o: Color | ((o: Color) => Color)) => update(a => ({ ...a, orientation: typeof o === 'function' ? o(a.orientation) : o })),
+    [update],
+  );
 
   const [session, setSession] = useState<Session | undefined>(() => (REMOTE_CONFIGURED ? loadSession() : undefined));
   const [signInReady, setSignInReady] = useState(false);
@@ -184,9 +212,10 @@ export function App() {
   );
 
   const activeColors = useMemo(() => [...new Set(index?.courses.filter(c => active?.has(c.id)).map(c => c.color))].sort().join(','), [index, active]);
+  const tabsReady = !!tabs;
   useEffect(() => {
-    if (activeColors === 'white' || activeColors === 'black') setOrientation(activeColors);
-  }, [activeColors]);
+    if (tabsReady && (activeColors === 'white' || activeColors === 'black')) setOrientation(activeColors);
+  }, [activeColors, tabsReady, setOrientation]);
 
   const node = tree.nodes[current];
   const pos = useMemo(() => positionFromFen(node.fen)!, [node.fen]);
@@ -218,10 +247,9 @@ export function App() {
   const playMove = useCallback(
     (move: NormalMove) => {
       const r = addMove(tree, current, pos, move);
-      setTree(r.tree);
-      setCurrent(r.id);
+      update(a => ({ ...a, tree: r.tree, current: r.id }));
     },
-    [tree, current, pos],
+    [tree, current, pos, update],
   );
   const playRef = useRef(playMove);
   playRef.current = playMove;
@@ -301,25 +329,25 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [setCurrent]);
 
-  /**
-   * Replaces the analysis on the board. Unsaved changes to a saved analysis
-   * are confirmed first; an analysis that was never saved is replaced freely,
-   * as playing over it always has.
-   */
-  const loadTree = (t: GameTree, at: string = t.root, from?: SavedAnalysis): boolean => {
-    if (dirty && !confirm(`Discard unsaved changes to “${saved!.name}”?`)) return false;
-    setTree(t);
-    setCurrent(at);
-    setSaved(from);
+  /** Applies a change to the tab list, forgetting a blank tab it dropped. */
+  const changeTabs = ({ tabs: next, dropped }: { tabs: Tabs; dropped?: string }) => {
+    if (dropped) deleteAnalysis(dropped).catch(() => undefined);
+    setTabs(next);
+    setPromotion(null);
     setMode('play');
-    return true;
   };
 
-  const saveCurrent = async (name: string, asNew: boolean) => {
-    setSaved(await saveAnalysis({ id: asNew ? undefined : saved?.id, name, tree, current, orientation }));
-  };
+  /** Brings an analysis to the front, in its own tab (see openTab). */
+  const open = (a: StoredAnalysis) => tabs && changeTabs(openTab(tabs, a));
+
+  /** A new analysis of `t`, so whatever is on the board now is kept in its tab. */
+  const openTree = (t: GameTree, at: string = t.root) => open({ ...newAnalysis(), tree: t, current: at, orientation });
+
+  const selectTab = (id: string) => tabs && id !== tabs.active && changeTabs({ tabs: { ...tabs, active: id } });
+
+  const closeTabById = (id: string) => tabs && changeTabs(closeTab(tabs, id, () => newAnalysis(INITIAL_FEN, orientation)));
 
   const startEdit = () => {
     setEditor(editorStateFromFen(node.fen));
@@ -330,7 +358,7 @@ export function App() {
     const edited = positionFromFen(fen);
     // Unchanged position: keep the tree and the place in it.
     if (edited && positionKey(edited) === key) setMode('play');
-    else loadTree(newTree(fen));
+    else openTree(newTree(fen));
   };
 
   const importBook = async (b: Book) => {
@@ -350,7 +378,7 @@ export function App() {
     savePref('inactiveCourses', ids);
   };
 
-  if (!loaded) return <div className="loading">Loading…</div>;
+  if (!loaded || !tabs) return <div className="loading">Loading…</div>;
 
   const actions = (
     <>
@@ -358,10 +386,7 @@ export function App() {
         Paste
       </button>
       <button type="button" onClick={() => setAnalysesOpen(true)}>
-        Saved{dirty ? ' •' : ''}
-      </button>
-      <button type="button" className="narrow-only" onClick={() => loadTree(newTree(INITIAL_FEN))}>
-        New analysis
+        Analyses
       </button>
       <button type="button" onClick={() => setFilterOpen(o => !o)} aria-expanded={filterOpen}>
         Courses {active ? `${active.size}/${index!.courses.length}` : ''}
@@ -453,6 +478,7 @@ export function App() {
   return (
     <div className="app">
       {header}
+      <TabStrip tabs={tabs} onSelect={selectTab} onClose={closeTabById} onNew={() => openTree(newTree(INITIAL_FEN))} />
       <div className="layout explore-layout">
         <section className="board-col">
           <div className="board-wrap">
@@ -509,19 +535,10 @@ export function App() {
             <button type="button" className="wide-only" onClick={startEdit}>
               Edit
             </button>
-            <button type="button" className="wide-only" title="New analysis from the start position" onClick={() => loadTree(newTree(INITIAL_FEN))}>
-              New
-            </button>
           </div>
         </section>
         <section className="moves-col">
           <div className="card moves-card">
-            {saved && (
-              <div className="analysis-name">
-                {saved.name}
-                {dirty && <span className="muted"> · unsaved changes</span>}
-              </div>
-            )}
             <MoveTree tree={tree} current={current} onSelect={setCurrent} marks={deviationMarks} />
             {node.parent && (
               <div className="row small">
@@ -567,23 +584,23 @@ export function App() {
       {paste && (
         <PasteDialog
           // A pasted line is a way to reach a position, so land where it ends.
-          onLoad={t => loadTree(t, mainlineFrom(t, t.root).at(-1)?.id ?? t.root) && setPaste(false)}
+          onLoad={t => {
+            openTree(t, mainlineFrom(t, t.root).at(-1)?.id ?? t.root);
+            setPaste(false);
+          }}
           onClose={() => setPaste(false)}
         />
       )}
       {analysesOpen && (
         <AnalysesDialog
-          tree={tree}
-          saved={saved}
-          dirty={dirty}
-          suggestedName={defaultName(tree)}
-          onSave={saveCurrent}
-          onLoad={a => {
-            if (!loadTree(a.tree, a.current, a)) return;
-            setOrientation(a.orientation);
+          analysis={tab}
+          open={tabs.byId}
+          onRename={name => update(a => ({ ...a, name: name.trim() ? name : undefined }))}
+          onOpen={a => {
+            open(a);
             setAnalysesOpen(false);
           }}
-          onDeleted={id => saved?.id === id && setSaved(undefined)}
+          onDeleted={id => tabs.byId[id] && closeTabById(id)}
           onClose={() => setAnalysesOpen(false)}
         />
       )}

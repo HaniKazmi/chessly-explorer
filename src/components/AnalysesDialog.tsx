@@ -1,15 +1,13 @@
 import { useEffect, useState } from 'react';
-import { deleteAnalysis, listAnalyses, moveCount, pgnFileName, treeToPgn, type SavedAnalysis } from '../lib/analyses';
-import type { GameTree } from '../lib/tree';
+import { defaultName, deleteAnalysis, displayName, listAnalyses, moveCount, pgnFileName, treeToPgn, type StoredAnalysis } from '../lib/analyses';
 
 interface Props {
-  tree: GameTree;
-  /** The saved analysis the board came from, if any. */
-  saved: SavedAnalysis | undefined;
-  dirty: boolean;
-  suggestedName: string;
-  onSave: (name: string, asNew: boolean) => Promise<void>;
-  onLoad: (a: SavedAnalysis) => void;
+  /** The analysis in the tab in front. */
+  analysis: StoredAnalysis;
+  /** Analyses open in tabs, as they are now (storage can be a change behind). */
+  open: Record<string, StoredAnalysis>;
+  onRename: (name: string) => void;
+  onOpen: (a: StoredAnalysis) => void;
   onDeleted: (id: string) => void;
   onClose: () => void;
 }
@@ -25,12 +23,10 @@ function download(text: string, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export function AnalysesDialog({ tree, saved, dirty, suggestedName, onSave, onLoad, onDeleted, onClose }: Props) {
-  const [name, setName] = useState(saved?.name ?? suggestedName);
-  const [list, setList] = useState<SavedAnalysis[] | null>(null);
+export function AnalysesDialog({ analysis, open, onRename, onOpen, onDeleted, onClose }: Props) {
+  const [list, setList] = useState<StoredAnalysis[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [busy, setBusy] = useState(false);
 
   const refresh = () =>
     listAnalyses().then(setList, (e: Error) => {
@@ -47,25 +43,13 @@ export function AnalysesDialog({ tree, saved, dirty, suggestedName, onSave, onLo
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const save = async (asNew: boolean) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await onSave(name.trim() || suggestedName, asNew);
-      await refresh();
-    } catch (e) {
-      setError(`Couldn’t save: ${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const pgn = () => treeToPgn(tree, name.trim() || suggestedName);
-  const empty = moveCount(tree) === 0;
+  const name = displayName(analysis);
+  const pgn = () => treeToPgn(analysis.tree, name);
+  const empty = moveCount(analysis.tree) === 0;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal analyses" role="dialog" aria-label="Saved analyses" onClick={e => e.stopPropagation()}>
+      <div className="modal analyses" role="dialog" aria-label="Analyses" onClick={e => e.stopPropagation()}>
         <div className="popover-head">
           <h2>Analyses</h2>
           <button type="button" onClick={onClose} aria-label="Close">
@@ -74,27 +58,11 @@ export function AnalysesDialog({ tree, saved, dirty, suggestedName, onSave, onLo
         </div>
 
         <section>
-          <h3>{saved ? (dirty ? 'Unsaved changes' : 'Saved') : 'This analysis'}</h3>
+          <h3>This tab</h3>
           <label className="field">
             <span className="sr-only">Name</span>
-            <input value={name} onChange={e => setName(e.target.value)} placeholder={suggestedName} aria-label="Name" />
+            <input value={analysis.name ?? ''} onChange={e => onRename(e.target.value)} placeholder={defaultName(analysis.tree)} aria-label="Name" />
           </label>
-          <div className="row">
-            {saved ? (
-              <>
-                <button type="button" className="primary" disabled={busy || (!dirty && name.trim() === saved.name)} onClick={() => save(false)}>
-                  Save changes
-                </button>
-                <button type="button" disabled={busy} onClick={() => save(true)}>
-                  Save as new
-                </button>
-              </>
-            ) : (
-              <button type="button" className="primary" disabled={busy} onClick={() => save(false)}>
-                Save
-              </button>
-            )}
-          </div>
           <div className="row small">
             <button
               type="button"
@@ -110,7 +78,7 @@ export function AnalysesDialog({ tree, saved, dirty, suggestedName, onSave, onLo
             >
               {copied ? 'Copied ✓' : 'Copy PGN'}
             </button>
-            <button type="button" disabled={empty} onClick={() => download(pgn(), pgnFileName(name.trim() || suggestedName))}>
+            <button type="button" disabled={empty} onClick={() => download(pgn(), pgnFileName(name))}>
               Download PGN
             </button>
           </div>
@@ -122,27 +90,27 @@ export function AnalysesDialog({ tree, saved, dirty, suggestedName, onSave, onLo
         </section>
 
         <section>
-          <h3>Saved on this device</h3>
+          <h3>On this device</h3>
           {list === null ? (
             <p className="muted">Loading…</p>
           ) : list.length === 0 ? (
-            <p className="muted">Nothing saved yet. Saved analyses keep every variation and open where you left off.</p>
+            <p className="muted">Nothing here yet. Every analysis is kept as you go, with all its variations, and stays here when you close its tab.</p>
           ) : (
             <ul className="saved-list">
-              {list.map(a => (
-                <li key={a.id} className={a.id === saved?.id ? 'current' : ''}>
-                  <button type="button" className="saved-open" onClick={() => onLoad(a)}>
-                    <span className="saved-name">{a.name}</span>
+              {list.map(stored => ({ ...(open[stored.id] ?? stored), updatedAt: stored.updatedAt })).map(a => (
+                <li key={a.id} className={open[a.id] ? 'current' : ''}>
+                  <button type="button" className="saved-open" onClick={() => onOpen(a)}>
+                    <span className="saved-name">{displayName(a)}</span>
                     <span className="muted small">
-                      {moveCount(a.tree)} move{moveCount(a.tree) === 1 ? '' : 's'} · {formatDate(a.savedAt)}
+                      {moveCount(a.tree)} move{moveCount(a.tree) === 1 ? '' : 's'} · {formatDate(a.updatedAt)}
                     </span>
                   </button>
                   <button
                     type="button"
                     className="icon"
-                    aria-label={`Delete ${a.name}`}
+                    aria-label={`Delete ${displayName(a)}`}
                     onClick={async () => {
-                      if (!confirm(`Delete “${a.name}”?`)) return;
+                      if (!confirm(`Delete “${displayName(a)}”?`)) return;
                       await deleteAnalysis(a.id);
                       onDeleted(a.id);
                       await refresh();

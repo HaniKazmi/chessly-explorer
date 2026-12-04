@@ -52,7 +52,7 @@ code { font-size: .9em; }
 .app-header h1 { font-size: 18px; margin: 0; margin-right: auto; }
 .app-header .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .app-header > .popover { right: 16px; top: 100%; }
-.menu-toggle, .menu-backdrop, .narrow-only { display: none; }
+.menu-toggle, .menu-backdrop { display: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .segmented { display: inline-flex; }
 .segmented button { border-radius: 0; }
@@ -83,7 +83,6 @@ code { font-size: .9em; }
 .toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .toolbar button { min-width: 40px; }
 .toolbar .where { min-width: 72px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
-.analysis-name { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
 
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
 .card h2 { font-size: 15px; margin: 0 0 8px; }
@@ -173,6 +172,24 @@ label.disabled { opacity: .5; }
 .file-button { display: inline-block; padding: 5px 11px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
 .file-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 
+/* Tabs: one per open analysis, under the header. */
+.tab-strip {
+  display: flex; align-items: flex-end; gap: 4px; padding: 6px 16px 0; border-bottom: 1px solid var(--border);
+  max-width: 1300px; margin: 0 auto;
+}
+.tabs { display: flex; gap: 4px; overflow-x: auto; min-width: 0; scrollbar-width: thin; }
+.tab {
+  display: flex; align-items: center; flex: 0 0 auto; max-width: 220px; border: 1px solid var(--border); border-bottom: 0;
+  border-radius: 6px 6px 0 0; background: transparent; margin-bottom: -1px;
+}
+.tab.active { background: var(--card); border-bottom: 1px solid var(--card); }
+.tab button { border: 0; background: none; border-radius: 0; }
+.tab-name { padding: 5px 4px 5px 10px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.tab.active .tab-name { color: var(--text); font-weight: 600; }
+.tab-close { padding: 5px 8px; color: var(--muted); line-height: 1; }
+.tab-close:hover { color: var(--text); }
+.tab-new { flex: 0 0 auto; border: 0; background: none; font-size: 18px; line-height: 1; padding: 4px 10px; margin-bottom: 2px; }
+
 /* Saved analyses */
 .modal.analyses { max-height: calc(100vh - 32px); overflow: auto; }
 .modal.analyses section + section { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 4px; }
@@ -197,7 +214,6 @@ button.icon { border: 0; background: none; padding: 0 10px; }
   .app-header { flex-wrap: nowrap; gap: 8px; padding: 6px 8px; }
   .app-header h1 { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .wide-only { display: none; }
-  .narrow-only { display: inline-block; }
   .menu-toggle { display: inline-block; font-size: 18px; padding: 4px 12px; }
   .app-header .actions { display: none; }
   .app-header .actions.open {
@@ -216,6 +232,11 @@ button.icon { border: 0; background: none; padding: 0 10px; }
   .explore-layout .toolbar button { flex: 1; min-height: 44px; font-size: 18px; }
   .explore-layout .toolbar .where { flex: 1.6; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .editor-actions button { flex: 1; min-height: 44px; }
+
+  .tab-strip { padding: 4px 8px 0; }
+  .tab { max-width: 150px; }
+  .tab-name { padding: 8px 2px 8px 10px; }
+  .tab-close { padding: 8px 10px; }
 
   .move-tree { max-height: 40vh; overflow-y: auto; }
   .move-tree .move { padding: 4px 6px; }
