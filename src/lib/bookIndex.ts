@@ -45,10 +45,14 @@ const chapterTitle = (name: string) => name.replace(/^chapter\s*\d+\s*[:.\-â€“â€
  * A short name for the line that studies (equally good matches, see
  * bestStudies) teach: their course and chapter. Study names alone ("Study 1:
  * Black Plays 7...Nxe4") say little out of context, and Chessly numbers every
- * chapter ("Chapter 1: The c3 and d4 Italian"). Matches from different
+ * chapter ("Chapter 1: The c3 and d4 Italian"). Matches from the courses for
+ * `side`, the side being analysed, come first: a line is often taught both by
+ * a White course and by the Black course facing it. Matches from different
  * chapters of a course give the course alone; from different courses, nothing.
  */
-export function lineName(refs: StudyRef[]): string | undefined {
+export function lineName(refs: StudyRef[], side?: Color): string | undefined {
+  const mine = refs.filter(r => r.course.color === side);
+  if (mine.length) refs = mine;
   const [first] = refs;
   if (!first || refs.some(r => r.course.id !== first.course.id)) return undefined;
   const course = first.course.shortName || first.course.name;

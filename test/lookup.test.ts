@@ -179,6 +179,14 @@ describe('bestStudies', () => {
     expect(named(['e4', 'c5'])).toBeUndefined();
   });
 
+  it('prefers the courses for the side being analysed', () => {
+    const tie = ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'];
+    expect(lineName(index.bestStudies(keys(tie), all), 'white')).toBe('Fake Italian › Main Line');
+    expect(lineName(index.bestStudies(keys(tie), all), 'black')).toBe('Fake Two Knights (Black) › Against Bc4');
+    // With no course for that side among the matches, they all count.
+    expect(lineName(index.bestStudies(keys(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']), all), 'black')).toBe('Fake Spanish (White) › Main');
+  });
+
   it('drops Chessly’s chapter numbers, and the chapter when matches differ on it', () => {
     const ref = (chapter: string, id = chapter) => ({ ...index.study(0), chapter: { ...index.study(0).chapter, id, name: chapter } });
     expect(lineName([ref('Chapter 12: The Max Lange')])).toBe('Fake Italian › The Max Lange');

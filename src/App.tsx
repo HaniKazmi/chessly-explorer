@@ -217,21 +217,19 @@ export function App() {
   // Analyses without a name of their own go by the course and chapter of the
   // study they follow in the active courses, or else by their opening moves. Worked out once per tree.
   const namer = useMemo<Namer>(() => {
-    const lines = new WeakMap<GameTree, { name?: string; studies: StudyRef[] }>();
+    const matches = new WeakMap<GameTree, StudyRef[]>();
     return a => {
       const own = a.name?.trim();
       if (own) return { name: own };
-      let line = lines.get(a.tree);
-      if (!line) {
-        const studies = index?.bestStudies(mainlineKeys(a.tree), active) ?? [];
-        lines.set(a.tree, (line = { name: lineName(studies), studies }));
-      }
+      let studies = matches.get(a.tree);
+      if (!studies) matches.set(a.tree, (studies = index?.bestStudies(mainlineKeys(a.tree), active) ?? []));
       const moves = defaultName(a.tree);
-      if (!line.name) return { name: moves };
-      const s = line.studies;
-      const shown = s.slice(0, 3).map(r => `${r.course.name} › ${r.chapter.name} › ${r.study.name.trim()}`);
-      if (s.length > 3) shown.push(`and ${s.length - 3} more studies`);
-      return { name: line.name, detail: [...shown, moves].join('\n') };
+      // The board's orientation says which side is being analysed.
+      const name = lineName(studies, a.orientation);
+      if (!name) return { name: moves };
+      const shown = studies.slice(0, 3).map(r => `${r.course.name} › ${r.chapter.name} › ${r.study.name.trim()}`);
+      if (studies.length > 3) shown.push(`and ${studies.length - 3} more studies`);
+      return { name, detail: [...shown, moves].join('\n') };
     };
   }, [index, active]);
 
